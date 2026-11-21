@@ -383,13 +383,14 @@ Full copy-paste instructions are in **[`RUN-COMMANDS.txt`](RUN-COMMANDS.txt)**.
 | File-content search no longer works | Expected: `WSearch` is off. Re-enable with `-KeepWindowsSearch` or `Revert.ps1` |
 | Printing stopped | Expected: `Spooler` is off. Add `-KeepPrintSpooler` and re-run |
 | Windows 11 Settings → Power is greyed out or closes | Expected while a legacy plan (High / Ultimate Performance) is active: Settings only manages Power mode on **Balanced**. Change plans in **Control Panel → Power Options** (`powercfg.cpl`), or run `Revert.ps1` to get your original scheme back. Modern Standby (S0) PCs keep their original scheme automatically |
+| Search icon forced on the taskbar | v1.8.0 wrote `SearchboxTaskbarMode=1` (icon-only) on every run — fixed in v1.8.1. Run the new version once to restore your original style from backup. To hide search right away: right-click taskbar → **Taskbar settings → Search → Hide** |
 
 ---
 
 ## ⚠️ Honest limitations (read this before believing the hype)
 
 - **No FPS is guaranteed.** The script removes overhead; it cannot make an i5-2500K into a modern CPU.
-- **The search UI is kept by default** (since v1.8.0). Only `-DisableSearchUI` removes it — that also removes taskbar search until restored. The search indexer (`WSearch`) is a separate switch (`-KeepWindowsSearch`).
+- **The search UI is kept by default** (since v1.8.0). Only `-DisableSearchUI` removes it — that also removes taskbar search until restored. The search indexer (`WSearch`) is a separate switch (`-KeepWindowsSearch`). Since v1.8.1 the script never forces a taskbar search icon either; your chosen style is left as-is.
 - **Renaming a system executable is a deliberate, invasive tweak.** Windows feature updates can restore it; the logon task handles that, but the method is a trade-off, not an official Microsoft setting.
 - **Defender's ~200 MB is mostly baseline AV memory.** The script lowers CPU cost and removes the unused Endpoint agent; it does not (and should not) turn real-time protection off.
 - **Disabling `WSearch` makes file-content search slower**, and disabling `Spooler` stops all printing until re-enabled.

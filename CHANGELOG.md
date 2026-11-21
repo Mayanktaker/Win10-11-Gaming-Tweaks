@@ -2,6 +2,13 @@
 
 # Changelog
 
+## [1.8.1]
+
+### Bug fixes
+- Fixed a forced taskbar search icon: v1.8.0 still wrote `SearchboxTaskbarMode=1` (icon-only mode) twice on every run. Default runs now never change the taskbar search style, and upgrading from an older version restores the original value from the first-run backups.
+
+---
+
 ## [1.8.0]
 
 ### What's new

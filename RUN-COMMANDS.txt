@@ -118,7 +118,9 @@ this step PowerShell may refuse to run the script.
       Get-Content 'C:\ProgramData\Win11GamingSetup\backup\searchui-disabled.json'
 
   By default (v1.8.0+) the taskbar search UI is kept completely untouched.
-  Only with -DisableSearchUI the taskbar search entry is hidden, SearchHost.exe
+  Since v1.8.1 the script also never forces a search icon: your taskbar search
+  style (SearchboxTaskbarMode) is left exactly as you set it. Only with
+  -DisableSearchUI the taskbar search entry is hidden, SearchHost.exe
   is renamed to .disabled and a logon task kills any copy Windows restores.
   Start menu and app launching keep working either way. Running the script
   again without the flag automatically restores a removed search UI.

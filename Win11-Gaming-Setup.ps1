@@ -122,7 +122,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.8.0
+    Version: 1.8.1
 #>
 
 [CmdletBinding()]
@@ -156,7 +156,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.8.0'
+$ScriptVersion = '1.8.1'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -527,7 +527,7 @@ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Lis
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCopilotButton' 0
-Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'SearchboxTaskbarMode' 1
+# Taskbar search style is never forced - SearchboxTaskbarMode stays untouched
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowRecommendations' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'RecommendedContentStatus' 0
@@ -772,8 +772,7 @@ foreach ($n in 'BingSearchEnabled','CortanaConsent','IsDeviceSearchHistoryEnable
                'IsDynamicSearchBoxEnabled','EnableDynamicContentInWSB') {
     Set-Reg $searchCu $n 0
 }
-# Windows 11 stores the taskbar search style here (Windows 10 uses Explorer\Advanced)
-Set-Reg $searchCu 'SearchboxTaskbarMode' 1
+# Taskbar search style is intentionally left alone (no forced search icon)
 # No suggestion dropdown at all -> Start menu search stays fully local
 Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
 Log '  Start menu search: Bing/web/cloud results OFF, local search only'
@@ -874,9 +873,26 @@ Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
         } catch {
             Log ('  SearchHost restore failed: {0}' -f $_.Exception.Message) 'DarkYellow'
         }
-        # Restore the taskbar entry an older version hid
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 1
-        Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'SearchboxTaskbarMode' 1
+        # Restore the original taskbar search style from the first-run backup
+        # (never force icon mode - that is what produced the unwanted icon)
+        foreach ($rb in @(
+            @{ File = 'search.reg'; Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' },
+            @{ File = 'explorer-advanced.reg'; Key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' }
+        )) {
+            $rbPath = Join-Path $BakDir $rb.File
+            $mode = $null
+            if (Test-Path $rbPath) {
+                foreach ($line in (Get-Content $rbPath)) {
+                    $m = [regex]::Match($line, '^"SearchboxTaskbarMode"=dword:([0-9a-fA-F]{8})')
+                    if ($m.Success) { $mode = [Convert]::ToInt32($m.Groups[1].Value, 16); break }
+                }
+            }
+            if ($null -ne $mode) {
+                Set-ItemProperty -Path $rb.Key -Name 'SearchboxTaskbarMode' -Value $mode -Type DWord -ErrorAction SilentlyContinue
+            } else {
+                Remove-ItemProperty -Path $rb.Key -Name 'SearchboxTaskbarMode' -ErrorAction SilentlyContinue
+            }
+        }
     }
     Log '  Search UI kept (default; pass -DisableSearchUI to remove it)' 'DarkGray'
 }
