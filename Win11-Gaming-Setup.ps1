@@ -93,8 +93,8 @@
     Do not disable Windows Copilot or the standalone Copilot app.
 
 .PARAMETER KeepNotifications
-    Keep Windows push notification services (WpnService, WpnUserService).
-    Required for apps like Discord, Telegram and Slack that use toast notifications.
+    Keep the WpnService push notification service (needed by apps like
+    Discord, Telegram and Slack that use toast notifications).
 
 .PARAMETER EnableHAGS
     Enable Hardware-Accelerated GPU Scheduling (improves latency on modern GPUs).
@@ -122,7 +122,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.8.1
+    Version: 1.9.0
 #>
 
 [CmdletBinding()]
@@ -156,7 +156,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.8.1'
+$ScriptVersion = '1.9.0'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -455,7 +455,6 @@ $regBackups = @(
     @{ H = 'HKCU'; P = 'Software\Policies\Microsoft\Windows\WindowsAI'; F = 'user-policy-windowsai.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot'; F = 'policy-copilot.reg' },
     @{ H = 'HKCU'; P = 'Software\Policies\Microsoft\Windows\WindowsCopilot'; F = 'user-policy-copilot.reg' },
-    @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Dsh'; F = 'policy-dsh.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'; F = 'policy-do.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Edge'; F = 'policy-edge.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\DataCollection'; F = 'policy-datacollection.reg' },
@@ -466,11 +465,9 @@ $regBackups = @(
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\System'; F = 'policy-system.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; F = 'session-power.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Control\PriorityControl'; F = 'prioritycontrol.reg' },
-    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Gaming.GameBar.PresenceServer.Internal.PresenceWriter'; F = 'gamebarwriter.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\GameDVR'; F = 'policy-gamedvr.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\CloudContent'; F = 'policy-cloudcontent.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\SQMClient\Windows'; F = 'policy-sqmclient.reg' },
-    @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\Windows Feeds'; F = 'policy-feeds.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\Psched'; F = 'policy-psched.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'; F = 'tcpip-interfaces.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; F = 'user-policy-explorer.reg' },
@@ -525,7 +522,6 @@ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Tas
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewAlphaSelect' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewShadow' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0
-Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCopilotButton' 0
 # Taskbar search style is never forced - SearchboxTaskbarMode stays untouched
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations' 0
@@ -681,8 +677,7 @@ Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
 Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode' 1
 Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'ShowStartupPanel' 0
 
-# GameBarPresenceWriter disabled (stops game process hooking)
-Set-Reg 'HKLM:\SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\Windows.Gaming.GameBar.PresenceServer.Internal.PresenceWriter' 'ActivationType' 0
+# GameBarPresenceWriter is protected by Windows on current builds - not touched
 
 # Network Data Usage (NDU) telemetry driver leak fix (prevents non-paged pool memory leak)
 Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Ndu' 'Start' 4
@@ -722,9 +717,8 @@ Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' 'DisableClickToDo'
 Log '  Windows Recall, Click to Do, and AI data analysis disabled (24H2-26H2)'
 
 # --- Widgets / Phone Link / Cross Device background access ---
-foreach ($p in 'HKLM:\SOFTWARE\Policies\Microsoft\Dsh','HKCU:\Software\Policies\Microsoft\Dsh') {
-    Set-Reg $p 'AllowNewsAndInterests' 0
-}
+# Dsh / News-and-interests policy is protected by Windows - not touched
+# Widgets, Phone Link and Cross Device background access are still disabled below
 foreach ($pkg in 'Microsoft.WidgetsPlatformRuntime_8wekyb3d8bbwe','MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy','Microsoft.YourPhone_8wekyb3d8bbwe','MicrosoftWindows.CrossDevice_cw5n1h2txyewy') {
     $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$pkg"
     Set-Reg $k 'Disabled' 1
@@ -902,11 +896,10 @@ Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
 foreach ($n in 'EnableActivityFeed','PublishUserActivities','UploadUserActivities') {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' $n 0
 }
-# News and interests on the taskbar (Windows 10 20H2 and newer)
-Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Feeds' 'EnableFeeds' 0
+# Windows Feeds policy is protected by Windows - not touched
 # Meet Now icon in the notification area
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'HideSCAMeetNow' 1
-Log '  Windows 10 extras: timeline/activity history, news feeds, Meet Now off'
+Log '  Windows 10 extras: timeline/activity history, Meet Now off'
 
 # --- Scheduled tasks: telemetry and junk (Xbox tasks are kept) ---
 $tasks = @(
@@ -1090,7 +1083,6 @@ if ($SkipDebloat) {
         'Microsoft.WindowsAlarms',
         'Microsoft.YourPhone',
         'Microsoft.Windows.DevHome',
-        'Microsoft.Windows.ParentalControls',
         'MicrosoftCorporationII.MicrosoftFamily',
         'MicrosoftCorporationII.QuickAssist',
         'Microsoft.WidgetsPlatformRuntime',
@@ -1399,16 +1391,11 @@ Set-SvcStart 'wisvc' 'disabled' 'insider service'
 
 Log '-- Consumer / cloud / notifications --'
 if ($KeepNotifications) {
-    Log '  KEEP  WpnService / WpnUserService (requested -KeepNotifications)' 'DarkGray'
+    Log '  KEEP  WpnService (requested -KeepNotifications)' 'DarkGray'
 } else {
-    Set-SvcStart 'WpnUserService*' 'disabled' 'push (per-user)'
     Set-SvcStart 'WpnService' 'disabled' 'push notifications'
 }
-Set-SvcStart 'CDPUserSvc*' 'disabled' 'connected devices (per-user)'
 Set-SvcStart 'CDPSvc' 'disabled' 'connected devices platform'
-Set-SvcStart 'OneSyncSvc*' 'disabled' 'mail/calendar sync'
-Set-SvcStart 'PimIndexMaintenanceSvc*' 'disabled' 'contact indexing'
-Set-SvcStart 'BcastDVRUserService*' 'disabled' 'gameDVR broadcast'
 Set-SvcStart 'WpcMonSvc' 'disabled' 'parental controls'
 Set-SvcStart 'MapsBroker' 'disabled' 'offline maps'
 Set-SvcStart 'lfsvc' 'disabled' 'geolocation'
@@ -1430,8 +1417,6 @@ Set-SvcStart 'NetTcpActivator' 'disabled' 'WCF TCP'
 Set-SvcStart 'NetPipeActivator' 'disabled' 'WCF pipe'
 Set-SvcStart 'NetMsmqActivator' 'disabled' 'MSMQ'
 Set-SvcStart 'AppVClient' 'disabled' 'App-V'
-Set-SvcStart 'EntAppSvc' 'disabled' 'enterprise apps'
-Set-SvcStart 'embeddedmode' 'disabled' 'embedded mode'
 
 Log '-- Remote access / legacy (security) --'
 # SSDPSRV and upnphost are handled by the LAN-detection block above.
@@ -1489,7 +1474,6 @@ if (-not $hasBt) {
     Set-SvcStart 'bthserv' 'disabled' 'no Bluetooth'
     Set-SvcStart 'BTAGService' 'disabled' 'no Bluetooth audio'
     Set-SvcStart 'BthAvctpSvc' 'disabled' 'no Bluetooth AVRCP'
-    Set-SvcStart 'BluetoothUserService*' 'disabled' 'no Bluetooth (per-user)'
 } else { Log '  KEEP  Bluetooth services (adapter detected)' 'DarkGray' }
 
 if (-not $hasCam) {

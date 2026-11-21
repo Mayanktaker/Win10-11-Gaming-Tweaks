@@ -2,6 +2,14 @@
 
 # Changelog
 
+## [1.9.0]
+
+### What's new
+- Removed all tweaks that Windows 11 build 26300 refuses (confirmed on two systems): `TaskbarDa`, GameBar PresenceWriter `ActivationType`, Dsh `AllowNewsAndInterests` (HKLM + HKCU), `Windows Feeds\EnableFeeds`, the `Microsoft.Windows.ParentalControls` app removal, and the protected services `WpnUserService_*`, `CDPUserSvc_*`, `OneSyncSvc_*`, `PimIndexMaintenanceSvc_*`, `BcastDVRUserService_*`, `BluetoothUserService_*`, `EntAppSvc` and `embeddedmode`. They are intentionally dropped on **all builds**, including older Windows 10 where some still worked: one predictable set of tweaks is better than build-specific exceptions. Their backups were removed too; Revert stays unchanged because it restores dynamically from the backup folder.
+- Logs no longer contain `! unauthorized operation`, `NOCHG protected by Windows` or `could not remove` noise for these settings.
+
+---
+
 ## [1.8.1]
 
 ### Bug fixes

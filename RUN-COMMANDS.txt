@@ -160,7 +160,7 @@ this step PowerShell may refuse to run the script.
                             Windows 11 menu kept)
   -KeepSearchUI             deprecated no-op (search is kept by default now)
   -KeepCopilot              keep Copilot and standalone Copilot app
-  -KeepNotifications        keep push notification services (Discord/Slack/Telegram)
+  -KeepNotifications        keep the WpnService push notifications service
   -EnableHAGS               enable Hardware-Accelerated GPU Scheduling (modern GPUs)
   -DryRun                   preview changes without modifying system
   -NoLAN                    force LAN discovery services off (offline gaming PC)
@@ -202,10 +202,14 @@ this step PowerShell may refuse to run the script.
     step usually reports "No removable Store apps found". That is expected.
   * The Windows 11 classic context menu tweak only runs with
     -ClassicContextMenu; on Windows 10 / LTSC it is never needed.
-  * Widgets, Copilot, News and Interests and the Win11 search UI do not exist
-    on LTSC 2019; the related policies are written anyway and simply ignored.
+  * Widgets, Copilot and the Win11 search UI do not exist on LTSC 2019; their
+    still-supported policies are written anyway and simply ignored.
+  * Windows-protected settings are skipped since v1.9.0: per-user services
+     (WpnUserService_*, CDPUserSvc_*, etc.), EntAppSvc, embeddedmode,
+     TaskbarDa, GameBar PresenceWriter, Dsh / Windows Feeds policies and the
+     ParentalControls Store app.
   * Windows 10 extras that do apply are applied: Timeline / Activity history
-    upload, News and Interests taskbar feed, Meet Now icon.
+    upload, Meet Now icon.
   * LTSC 2019 (build 17763) does not support every Defender parameter; the ones
     it does not know are skipped with a log line, the rest still apply.
   * Service names differ between builds. The script checks every service before

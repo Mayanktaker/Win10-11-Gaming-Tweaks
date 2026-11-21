@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.7.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.9.0-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ---
@@ -75,8 +75,8 @@ From the test machine: **i5-2500K, 12 GB DDR3-1333, GTX 750 Ti 2 GB, Windows 11 
 | Metric | Before → After | Note |
 |---|---|---|
 | Free space on C: | 44.5 GB → 64.4 GB (**+19.9 GB**) | Temp, WinRE leftover, WU cache, shader/log caches |
-| Store apps | 19 removed | Photos, Snipping Tool, Solitaire, Media Player kept |
-| Service settings | ~51–53 applied, 36+ disabled | Plus a hardware-aware keep list |
+| Store apps | ~19 removed | Photos, Snipping Tool, Solitaire, Media Player kept |
+| Service settings | ~48 applied, ~30+ disabled | Hardware-aware keep list; Windows-protected per-user services are skipped |
 | Telemetry tasks | 13 disabled | Re-runs report 0 because they are already off |
 | Search UI memory | ~250 MB → **0 MB at idle** (only with `-DisableSearchUI`) | Host + its WebView2 renderer tree |
 | DNS resolution | fastest servers chosen (~15 ms) | IP address untouched |
@@ -160,7 +160,7 @@ This is not a blind "disable everything" script. Every risky change is guarded b
 | Copilot, Widgets, Phone Link disabled | Always-on background processes and network calls | Lower idle CPU/RAM |
 | Ads, suggestions, consumer features off | Start/Explorer stop recommending things | Cleaner, quieter OS |
 | 13 telemetry / diagnostics tasks disabled | Needless scheduled wake-ups | Less background disk activity |
-| Activity history, News feed, Meet Now off (Win10) | Cloud upload and taskbar feed | Less telemetry and network noise |
+| Activity history, Meet Now off (Win10) | Cloud upload and taskbar clutter | Less telemetry and network noise |
 
 ### 5. Start menu search — web results off, UI kept by default
 
@@ -247,7 +247,7 @@ See [Revert](#-revert--undo-everything).
 | `-ClassicContextMenu` | Use the classic right-click menu on Windows 11. Default: the Windows 11 menu is kept |
 | `-KeepSearchUI` | Deprecated no-op (search is kept by default since v1.8.0); accepted so old commands still run |
 | `-KeepCopilot` | Keep Windows Copilot and the Copilot app |
-| `-KeepNotifications` | Keep push notification services (`WpnService`, `WpnUserService`) for apps like Discord/Slack/Telegram |
+| `-KeepNotifications` | Keep the `WpnService` push notification service for apps like Discord/Slack/Telegram |
 | `-EnableHAGS` | Enable Hardware-Accelerated GPU Scheduling (reduces latency on modern GPUs) |
 | `-DryRun` | Log what would change without modifying system settings |
 | `-SkipDebloat` | Do not remove Store apps |
@@ -335,10 +335,10 @@ Build detection means the script works on Windows 11, Windows 10 and LTSC / IoT 
 |---|---|---|
 | Classic context menu | opt-in (`-ClassicContextMenu`) | skipped (already the default) |
 | Widgets / Copilot / Phone Link | policies written | written, ignored if absent |
-| Store app debloat | 19 apps | usually "No removable Store apps found" — normal on LTSC |
+| Store app debloat | ~19 apps | usually "No removable Store apps found" — normal on LTSC |
 | Search UI | removal opt-in (`-DisableSearchUI`) | `SearchHost.exe` usually absent — skipped |
 | Search / web results | off | off (works on both) |
-| Timeline, News feed, Meet Now | not present | off |
+| Timeline, Meet Now | not present | off (News feed policy is Windows-protected — left alone) |
 | Defender tuning | full parameter set | unsupported parameters skipped individually; unused `Sense` disabled without MDE onboarding |
 | Services | same list | missing services skipped, hardware checks unchanged |
 
@@ -379,7 +379,7 @@ Full copy-paste instructions are in **[`RUN-COMMANDS.txt`](RUN-COMMANDS.txt)**.
 | Restore point step fails | System Restore is off on that PC — add `-SkipRestorePoint` |
 | Other PCs not visible in Explorer → Network | Ensure the network profile is `Private`, LAN is connected at run time, and re-run without `-NoLAN` |
 | Search UI is missing / cannot search from the taskbar | An older script version or `-DisableSearchUI` removed it — run the script again **without** the flag (it auto-restores SearchHost), or use `Revert.ps1` |
-| Some registry lines show "unauthorized operation" | Windows protects a few policy keys even from an elevated user; those tweaks are cosmetic and harmless |
+| A future Windows build blocks a tweak | The script logs it and continues; protected settings are harmless to leave alone |
 | File-content search no longer works | Expected: `WSearch` is off. Re-enable with `-KeepWindowsSearch` or `Revert.ps1` |
 | Printing stopped | Expected: `Spooler` is off. Add `-KeepPrintSpooler` and re-run |
 | Windows 11 Settings → Power is greyed out or closes | Expected while a legacy plan (High / Ultimate Performance) is active: Settings only manages Power mode on **Balanced**. Change plans in **Control Panel → Power Options** (`powercfg.cpl`), or run `Revert.ps1` to get your original scheme back. Modern Standby (S0) PCs keep their original scheme automatically |
@@ -401,6 +401,7 @@ Full copy-paste instructions are in **[`RUN-COMMANDS.txt`](RUN-COMMANDS.txt)**.
 - **Hibernation state is a first-run snapshot.** If an older version already turned hibernation off before you upgraded, Revert cannot know it was originally on — it will leave hibernation off. Enable it manually afterwards if you need it.
 - **Elevation uses the admin account's HKCU.** If you run as a standard user and elevate with different admin credentials, per-user tweaks and their backups land in that admin account's profile, not yours. Use your own admin account for consistent results.
 - **Store apps removed are not auto-reinstalled** on revert.
+- **Windows-protected settings are skipped** (since v1.9.0). Per-user service instances (`WpnUserService_*`, `CDPUserSvc_*`, etc.), `EntAppSvc`, `embeddedmode`, the **taskbar Widgets-button policy**, GameBar PresenceWriter, Dsh / News-feed policies and the parental-controls Store app are dropped on **all builds** — some of them still worked on older Windows 10, but one predictable set of tweaks beats build-specific exceptions. Widgets background access and the Widgets app removal are still handled; only the blocked/protected controls above are gone. Logs stay clean.
 - **Always keep a backup of important data.** The script does not touch personal files, but no system tweak is risk-free.
 
 ---
