@@ -20,6 +20,7 @@
       4.  Background junk off (Copilot, Widgets, Phone Link, ads, telemetry tasks)
       4b. Windows Defender resource tuning (low CPU priority, 10% scan cap)
       4c. Store app debloat (keeps Photos, Snipping Tool, Solitaire, Media Player)
+    4d. Browser: Brave installed/updated silently (Chrome/Firefox/Zen via -Browser, None to skip)
       5.  Disk cleanup (temp, WER, shader caches, WinRE leftover, WU cache, icons)
       6.  Service slimming for a gaming-only PC, with LAN-aware detection:
           SSDP / UPnP / Function Discovery stay ON when the machine is on a LAN,
@@ -101,6 +102,12 @@
     Keep the WpnService push notification service (needed by apps like
     Discord, Telegram and Slack that use toast notifications).
 
+.PARAMETER Browser
+    Which browser to ensure is installed and current: Brave (default),
+    Chrome, Firefox, Zen, or None to skip. Install/update is silent via
+    winget when available, else the vendor's official installer.
+    (Revert does not uninstall browsers - use Settings > Apps.)
+
 .PARAMETER EnableHAGS
     Enable Hardware-Accelerated GPU Scheduling (improves latency on modern GPUs).
 
@@ -158,7 +165,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.5
+    Version: 1.10.6
 #>
 
 [CmdletBinding()]
@@ -186,6 +193,7 @@ param(
     [switch]$KeepWin11Menu,
     [switch]$KeepCopilot,
     [switch]$KeepNotifications,
+    [ValidateSet('Brave','Chrome','Firefox','Zen','None')][string]$Browser = 'Brave',
     [switch]$EnableHAGS,
     [switch]$DryRun,
     [switch]$SkipDns,
@@ -202,7 +210,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.5'
+$ScriptVersion = '1.10.6'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -301,6 +309,42 @@ function Get-SvcStartValue {
         if ($null -ne $v) { return [int]$v }
     }
     return 3
+}
+
+# Browser catalogue: Brave is the default (light, Chromium-compatible,
+# built-in ad/tracker blocking). Chrome/Firefox/Zen via -Browser.
+$script:BrowserSpecs = @{
+    Brave   = @{ Exe = 'brave.exe'; Display = 'Brave'; WingetId = 'Brave.Brave'; Url = 'https://referrals.brave.com/latest/BraveBrowserSetup.exe'; Args = '/silent /install';
+                 Paths = @('%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe','%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe') }
+    Chrome  = @{ Exe = 'chrome.exe'; Display = 'Chrome'; WingetId = 'Google.Chrome'; Url = 'https://dl.google.com/chrome/install/latest/chrome_installer.exe'; Args = '/silent /install';
+                 Paths = @('%ProgramFiles%\Google\Chrome\Application\chrome.exe','%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe') }
+    Firefox = @{ Exe = 'firefox.exe'; Display = 'Firefox'; WingetId = 'Mozilla.Firefox'; Url = 'https://download.mozilla.org/?product=firefox-latest&os=win64&lang=en-US'; Args = '-ms';
+                 Paths = @('%ProgramFiles%\Mozilla Firefox\firefox.exe','%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe') }
+    Zen     = @{ Exe = 'zen.exe'; Display = 'Zen'; WingetId = 'Zen-Team.Zen-Browser'; Url = $null; Args = '/S';
+                 Paths = @('%ProgramFiles%\Zen Browser\zen.exe','%LOCALAPPDATA%\Zen Browser\zen.exe') }
+}
+
+function Find-BrowserExe {
+    param([string]$Key)
+    $spec = $script:BrowserSpecs[$Key]
+    if (-not $spec) { return $null }
+    foreach ($p in $spec.Paths) {
+        try {
+            $full = [System.Environment]::ExpandEnvironmentVariables($p)
+            if ($full -and (Test-Path -LiteralPath $full)) { return $full }
+        } catch { }
+    }
+    try {
+        foreach ($rk in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')) {
+            foreach ($app in @(Get-ItemProperty -Path $rk -ErrorAction SilentlyContinue)) {
+                if (([string]$app.DisplayName -match ('\b' + [regex]::Escape($spec.Display) + '\b')) -and $app.InstallLocation) {
+                    $cand = Join-Path $app.InstallLocation $spec.Exe
+                    if (Test-Path -LiteralPath $cand) { return $cand }
+                }
+            }
+        }
+    } catch { }
+    return $null
 }
 
 Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
@@ -427,6 +471,12 @@ if ($Audit) {
     if ($IsWin11) {
         Test-AuditCheck 'Windows Copilot disabled' {
             (Get-ItemPropertyValue 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' -ErrorAction SilentlyContinue) -eq 1
+        }
+    }
+
+    if ($Browser -ne 'None') {
+        Test-AuditCheck ("$Browser browser installed and ready") {
+            [bool](Find-BrowserExe $Browser)
         }
     }
 
@@ -1410,6 +1460,76 @@ if ($SkipDebloat) {
     } else {
         Log ('  {0} store apps removed' -f $appsRemoved) 'Cyan'
     }
+}
+
+# ================================================================ 4d. BROWSER
+Section 'Web browser (Brave by default)'
+if ($Browser -eq 'None') {
+    Log '  Browser install skipped (-Browser None).'
+} elseif ($DryRun) {
+    Log ('  [DRY] would ensure {0} is installed and current (silent)' -f $Browser) 'DarkGray'
+} else {
+    $spec = $script:BrowserSpecs[$Browser]
+    $exe = Find-BrowserExe $Browser
+    if ($exe) {
+        $ver = 'unknown'
+        try { $ver = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo.ProductVersion } catch { }
+        Log ('  {0} found ({1})' -f $spec.Display, $ver) 'Green'
+    }
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget -and $spec.WingetId) {
+        try {
+            if (-not $exe) {
+                Log ('  Installing {0} via winget (silent)...' -f $spec.Display)
+                & winget install -e --id $spec.WingetId --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
+            } else {
+                Log ('  Checking {0} updates via winget (silent)...' -f $spec.Display)
+                & winget upgrade -e --id $spec.WingetId --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
+            }
+            $exe = Find-BrowserExe $Browser
+            if ($exe) { Log ('  {0} ready: {1}' -f $spec.Display, $exe) 'Green' }
+            else { Log ('  {0} step done but exe not found - check manually' -f $spec.Display) 'DarkYellow' }
+        } catch {
+            Log ('  winget step skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
+        }
+    } elseif ($Browser -eq 'Zen') {
+        # No winget (older LTSC): latest Zen installer from GitHub releases
+        try {
+            Log '  No winget - fetching latest Zen release from GitHub...'
+            $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/zen-browser/desktop/releases/latest' -UseBasicParsing -ErrorAction Stop
+            $asset = @($rel.assets | Where-Object { $_.name -match 'zen\.installer\.exe$' } | Select-Object -First 1)
+            if (-not $asset) { throw 'no installer asset in latest release' }
+            $tmp = Join-Path $env:TEMP ('ZenSetup-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing -ErrorAction Stop
+            if ((Get-Item $tmp -ErrorAction Stop).Length -lt 1MB) { throw 'download too small, aborted' }
+            Log '  Installing Zen silently...'
+            Start-Process -FilePath $tmp -ArgumentList '/S' -Wait -ErrorAction Stop
+            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+            $exe = Find-BrowserExe $Browser
+            if ($exe) { Log ('  Zen ready: {0}' -f $exe) 'Green' }
+        } catch {
+            Log ('  Zen install skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
+        }
+    } elseif ($spec.Url -and -not $exe) {
+        # No winget (older LTSC): vendor installer, silent, only when missing.
+        # Present browsers update via their own updater services instead.
+        try {
+            $tmp = Join-Path $env:TEMP ('{0}Setup-{1}.exe' -f $Browser, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            Log ('  Downloading {0} from the official vendor URL...' -f $spec.Display)
+            Invoke-WebRequest -Uri $spec.Url -OutFile $tmp -UseBasicParsing -ErrorAction Stop
+            if ((Get-Item $tmp -ErrorAction Stop).Length -lt 500KB) { throw 'download too small, aborted' }
+            Log ('  Installing {0} silently...' -f $spec.Display)
+            Start-Process -FilePath $tmp -ArgumentList $spec.Args -Wait -ErrorAction Stop
+            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+            $exe = Find-BrowserExe $Browser
+            if ($exe) { Log ('  {0} ready: {1}' -f $spec.Display, $exe) 'Green' }
+        } catch {
+            Log ('  {0} install skipped: {1}' -f $spec.Display, $_.Exception.Message) 'DarkYellow'
+        }
+    } elseif ($spec.Url -and $exe) {
+        Log ('  {0} present; its own updater service keeps it current' -f $spec.Display) 'DarkGray'
+    }
+    Log '  Note: Revert does not uninstall browsers (use Settings > Apps)' 'DarkGray'
 }
 
 # ================================================================ 5. CLEANUP

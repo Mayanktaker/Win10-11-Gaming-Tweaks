@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.5-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.6-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -44,6 +44,7 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 | Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
 | Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on** |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |
+| Browser | Brave installed + updated silently (Chrome/Firefox/Zen via `-Browser`, `None` to skip) |
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, Recycle Bin (unless `-KeepRecycleBin`), logs — frees GBs |
 | Services | ~60 slimmed, but core Windows, LAN, security, audio, GPU and Xbox services are protected; WiFi/Bluetooth/camera/scanner services only touched if the hardware is missing |
 | Network | RSS on, Nagle off, NIC power-saving off, SMB1 off, Google DNS by default (`-AutoDns` probes fastest, IP never changed) |
@@ -65,6 +66,8 @@ It never disables Defender, Firewall, SmartScreen or Windows Update, and never t
 | Need the taskbar search UI | `-KeepSearchUI` |
 | Want browser auto-updates | `-KeepBrowserUpdaters` |
 | Prefer the Win11 right-click menu | `-KeepWin11Menu` |
+| Want Chrome/Firefox/Zen instead of Brave | `-Browser Chrome` (etc.) |
+| Want no extra browser at all | `-Browser None` |
 | Are on a company network or outside India | `-SkipDns -SkipTimeTune` |
 | Want the fastest DNS instead of Google | `-AutoDns` |
 | Want to keep Recycle Bin contents | `-KeepRecycleBin` |

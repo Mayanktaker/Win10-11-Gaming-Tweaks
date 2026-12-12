@@ -2,6 +2,15 @@
 
 # Changelog
 
+## [1.10.6]
+
+### What's new
+- Browser: Brave is installed and kept current silently by default (winget when available, else the official vendor installer). `-Browser Chrome|Firefox|Zen` picks another, `-Browser None` skips. Updates are silent; Revert does not uninstall browsers (use Settings > Apps).
+- Audit scores the selected browser too.
+- Why Brave: Chromium-compatible, built-in ad/tracker blocking, light on resources.
+
+---
+
 ## [1.10.5]
 
 ### What's new

@@ -164,6 +164,8 @@ this step PowerShell may refuse to run the script.
   -KeepWin11Menu            keep the modern Win11 right-click menu
   -KeepCopilot              keep Copilot and standalone Copilot app
   -KeepNotifications        keep the WpnService push notifications service
+  -Browser <name>           Brave (default), Chrome, Firefox, Zen or None -
+                            browser is installed/updated silently
   -EnableHAGS               enable Hardware-Accelerated GPU Scheduling (modern GPUs)
   -DisableBrowserUpdaters   deprecated no-op, see -KeepBrowserUpdaters above
   -SkipTimeTune             skip time zone / clock format / time-server changes
