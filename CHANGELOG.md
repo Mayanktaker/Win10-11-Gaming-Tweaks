@@ -2,6 +2,15 @@
 
 # Changelog
 
+## [1.10.8]
+
+### What's new
+- Windows Update is now OFF by default (services, tasks, policies). `-KeepWindowsUpdate` keeps it fully working.
+- Defender definitions are refreshed once during the run; with WU off they must be re-checked manually in Windows Security. Store apps also stop auto-updating (InstallService left alone so manual installs still work).
+- WU cache reset now only runs when updates are on. `-DeepComponentCleanup` stays opt-in: with updates off it is safer (no update to conflict with) but still irreversible and slow.
+
+---
+
 ## [1.10.7]
 
 ### What's new

@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.7-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.8-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -49,9 +49,10 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 | Services | ~60 slimmed, but core Windows, LAN, security, audio, GPU and Xbox services are protected; WiFi/Bluetooth/camera/scanner services only touched if the hardware is missing |
 | Network | RSS on, Nagle off, NIC power-saving off, SMB1 off, Google DNS by default (`-AutoDns` probes fastest, IP never changed) |
 | Time | Time zone → IST (UTC +5:30), 12-hour AM/PM clock, sync via Google NTP |
+| Updates | Windows Update services + tasks + policies off — updates never run unless `-KeepWindowsUpdate`; check Defender definitions manually |
 | Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted; old restore points purged (newest kept), fresh point created |
 
-It never disables Defender, Firewall, SmartScreen or Windows Update, and never touches personal files.
+It never disables Defender, Firewall or SmartScreen, and never touches personal files. Windows Update is OFF by default (pass `-KeepWindowsUpdate` to keep it) — re-check Defender definitions manually.
 
 ---
 
@@ -69,6 +70,7 @@ It never disables Defender, Firewall, SmartScreen or Windows Update, and never t
 | Want Chrome/Firefox/Zen instead of Brave | `-Browser Chrome` (etc.) |
 | Want no extra browser at all | `-Browser None` |
 | Are on a company network or outside India | `-SkipDns -SkipTimeTune` |
+| Want Windows Update to keep working | `-KeepWindowsUpdate` |
 | Want the fastest DNS instead of Google | `-AutoDns` |
 | Want to keep Recycle Bin contents | `-KeepRecycleBin` |
 | Are low on disk space | Defaults already purge old restore points before making a fresh one |

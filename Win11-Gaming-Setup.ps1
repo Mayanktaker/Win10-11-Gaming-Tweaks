@@ -30,9 +30,10 @@
       8.  Icon + thumbnail cache rebuild
       9.  Automatic backup + Revert.ps1 generator
 
-    Nothing security related is disabled: Defender, Firewall, SmartScreen,
-    Windows Update and BITS stay untouched. SMB2/3 and LAN discovery keep
-    working; only the insecure legacy SMB1 dialect is disabled (-KeepSMB1
+    Nothing security related is disabled: Defender, Firewall, SmartScreen
+    and BITS stay untouched. Windows Update is disabled by default since
+    v1.10.8 (pass -KeepWindowsUpdate to keep it). SMB2/3 and LAN discovery
+    keep working; only the insecure legacy SMB1 dialect is disabled (-KeepSMB1
     keeps it for old NAS/XP boxes).
 
 .PARAMETER SkipCleanup
@@ -80,6 +81,11 @@
 .PARAMETER KeepSMB1
     Do not disable SMB1. Only needed for very old NAS boxes or Windows XP
     devices that cannot speak SMB2/3. SMB1 is otherwise disabled for security.
+
+.PARAMETER KeepWindowsUpdate
+    Keep Windows Update fully working (it is disabled by default since
+    v1.10.8: services, tasks and policies. Defender definitions and Store
+    apps must otherwise be updated manually).
 
 .PARAMETER DisableSearchUI
     Deprecated no-op: the search UI is removed by default since v1.10.3.
@@ -170,7 +176,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.7
+    Version: 1.10.8
 #>
 
 [CmdletBinding()]
@@ -191,6 +197,7 @@ param(
     [switch]$KeepDefenderDailyScan,
     [switch]$NoLAN,
     [switch]$KeepSMB1,
+    [switch]$KeepWindowsUpdate,
     [switch]$DisableSearchUI,
     [switch]$ClassicContextMenu,
     [switch]$KeepSearchUI,
@@ -216,7 +223,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.7'
+$ScriptVersion = '1.10.8'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -507,6 +514,12 @@ if ($Audit) {
         }
     }
 
+    if (-not $KeepWindowsUpdate) {
+        Test-AuditCheck 'Windows Update service disabled (wuauserv)' {
+            (Get-SvcStartValue 'wuauserv') -eq 4
+        }
+    }
+
     Test-AuditCheck 'Unnecessary background services disabled (RetailDemo, MapsBroker, WMPNetworkSvc)' {
         $svcCheck = $true
         foreach ($s in @('RetailDemo', 'MapsBroker', 'WMPNetworkSvc')) {
@@ -631,6 +644,10 @@ $regBackups = @(
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\CloudContent'; F = 'policy-cloudcontent.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\SQMClient\Windows'; F = 'policy-sqmclient.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\Psched'; F = 'policy-psched.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'; F = 'policy-wuau.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; F = 'policy-windowsupdate.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching'; F = 'driversearching.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'; F = 'wu-ux-settings.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'; F = 'tcpip-interfaces.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; F = 'user-policy-explorer.reg' },
     @{ H = 'HKCU'; P = 'Control Panel\International'; F = 'international.reg' },
@@ -1371,6 +1388,16 @@ try {
             }
         }
     }
+    # With Windows Update off, definitions do not refresh themselves:
+    # grab a fresh set now and tell the user to check manually afterwards.
+    if (-not $KeepWindowsUpdate) {
+        try {
+            Update-MpSignature -ErrorAction Stop
+            Log '  Defender definitions refreshed now (WU is off: re-check manually in Windows Security)' 'Green'
+        } catch {
+            Log '  Defender definition refresh failed - open Windows Security > Virus & threat protection > Check for updates' 'DarkYellow'
+        }
+    }
 } catch {
     Log ('  Defender tweak partial: {0}' -f $_.Exception.Message) 'DarkYellow'
 }
@@ -1630,18 +1657,22 @@ if ($SkipCleanup) {
         Log '  - DISM component cleanup done' 'Green'
     }
 
-    # --- Windows Update cache reset ---
-    Log '  - Resetting Windows Update cache...'
-    foreach ($s in 'wuauserv','bits','cryptSvc','msiserver','UsoSvc','WaaSMedicSvc') {
-        Stop-Service -Name $s -Force -ErrorAction SilentlyContinue
+    # --- Windows Update cache reset (only useful when updates are on) ---
+    if (-not $KeepWindowsUpdate) {
+        Log '  - Windows Update cache reset skipped (updates are disabled)' 'DarkGray'
+    } else {
+        Log '  - Resetting Windows Update cache...'
+        foreach ($s in 'wuauserv','bits','cryptSvc','msiserver','UsoSvc','WaaSMedicSvc') {
+            Stop-Service -Name $s -Force -ErrorAction SilentlyContinue
+        }
+        $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
+        if (Test-Path 'C:\Windows\SoftwareDistribution') { Rename-Item 'C:\Windows\SoftwareDistribution' "SoftwareDistribution.old-$ts" -Force -ErrorAction SilentlyContinue }
+        if (Test-Path 'C:\Windows\System32\catroot2') { Rename-Item 'C:\Windows\System32\catroot2' "catroot2.old-$ts" -Force -ErrorAction SilentlyContinue }
+        foreach ($s in 'wuauserv','bits','cryptSvc','msiserver','UsoSvc','WaaSMedicSvc') { Start-Service -Name $s -ErrorAction SilentlyContinue }
+        Get-ChildItem 'C:\Windows' -Filter 'SoftwareDistribution.old-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Get-ChildItem 'C:\Windows\System32' -Filter 'catroot2.old-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Log '  - Windows Update cache reset done' 'Green'
     }
-    $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
-    if (Test-Path 'C:\Windows\SoftwareDistribution') { Rename-Item 'C:\Windows\SoftwareDistribution' "SoftwareDistribution.old-$ts" -Force -ErrorAction SilentlyContinue }
-    if (Test-Path 'C:\Windows\System32\catroot2') { Rename-Item 'C:\Windows\System32\catroot2' "catroot2.old-$ts" -Force -ErrorAction SilentlyContinue }
-    foreach ($s in 'wuauserv','bits','cryptSvc','msiserver','UsoSvc','WaaSMedicSvc') { Start-Service -Name $s -ErrorAction SilentlyContinue }
-    Get-ChildItem 'C:\Windows' -Filter 'SoftwareDistribution.old-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    Get-ChildItem 'C:\Windows\System32' -Filter 'catroot2.old-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    Log '  - Windows Update cache reset done' 'Green'
 }
 
 $freeMid = [math]::Round((Get-PSDrive -Name ($env:SystemDrive -replace ':','')).Free / 1GB, 2)
@@ -1666,8 +1697,8 @@ $Protected = @(
     'RpcSs','DcomLaunch','RpcEptMapper','LSM','SamSs','Winmgmt','EventLog','Schedule','ProfSvc','gpsvc',
     'UserManager','BrokerInfrastructure','SystemEventsBroker','Power','PlugPlay','nsi','Dhcp','Dnscache',
     'NlaSvc','netprofm','Nlm','Ndu','LanmanWorkstation','LanmanServer','lmhosts','iphlpsvc','mpssvc',
-    'WinDefend','SecurityHealthService','wscsvc','SgrmBroker','CryptSvc','BITS','wuauserv',
-    'TrustedInstaller','msiserver','UsoSvc','WaaSMedicSvc','Audiosrv','AudioEndpointBuilder',
+    'WinDefend','SecurityHealthService','wscsvc','SgrmBroker','CryptSvc','BITS',
+    'TrustedInstaller','msiserver','Audiosrv','AudioEndpointBuilder',
     'Wcmsvc','Themes','TextInputManagementService','CoreMessagingRegistrar','StateRepository','TokenBroker',
     'KeyIso','VaultSvc','AppXSvc','ClipSVC','InstallService','LicenseManager','wlidsvc','XblAuthManager',
     'XblGameSave','XboxGipSvc','XboxNetApiSvc','GamingServices','GamingServicesNet','GameInputSvc',
@@ -1966,6 +1997,49 @@ if (-not $KeepBrowserUpdaters) {
         $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
     }
     Log ('  {0} updater scheduled tasks disabled' -f $upCount)
+}
+
+if ($KeepWindowsUpdate) {
+    Log '-- Windows Update kept fully working (-KeepWindowsUpdate)' 'DarkGray'
+} else {
+    Log '-- Windows Update (disabled by default) --'
+    Set-SvcStart 'wuauserv' 'disabled' 'windows update'
+    Set-SvcStart 'UsoSvc' 'disabled' 'update orchestrator'
+    Set-SvcStart 'WaaSMedicSvc' 'disabled' 'update medic'
+    Set-SvcStart 'DoSvc' 'disabled' 'delivery optimization'
+    try {
+        $wuPrefixes = @('\Microsoft\Windows\UpdateOrchestrator\','\Microsoft\Windows\WindowsUpdate\','\Microsoft\Windows\WaaSMedic\')
+        $wuCount = 0
+        foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $tp = $_.TaskPath; @($wuPrefixes | Where-Object { $tp -like ($_ + '*') }).Count -gt 0 })) {
+            $full = $t.TaskPath + $t.TaskName
+            try {
+                if ($t.State -ne 'Disabled') {
+                    if ($DryRun) {
+                        Log ('  [DRY] task off: {0}' -f $t.TaskName) 'DarkGray'
+                    } else {
+                        Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
+                        if (-not $tasksDisabledList.Contains($full)) { $tasksDisabledList.Add($full) }
+                        Log ('  - task off: {0}' -f $t.TaskName) 'DarkGray'
+                        $wuCount++
+                    }
+                }
+            } catch { }
+        }
+        if (-not $DryRun -and $tasksDisabledList.Count -gt 0) {
+            $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
+        }
+        Log ('  {0} Windows Update scheduled tasks disabled' -f $wuCount)
+    } catch {
+        Log '  WU task scan skipped (scheduler unavailable)' 'DarkYellow'
+    }
+    # Policies: no auto update/reboot, no WU drivers, no continuous innovation
+    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate' 1
+    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'AUOptions' 1
+    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoRebootWithLoggedOnUsers' 1
+    Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
+    Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' 'SearchOrderConfig' 0
+    Set-Reg 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' 'IsContinuousInnovationOptedIn' 0
+    Log '  Windows Update policies set (no auto update, no WU drivers)'
 }
 
 Log ('-- {0} service settings applied --' -f $script:Changed) 'Cyan'

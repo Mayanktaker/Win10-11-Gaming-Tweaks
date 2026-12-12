@@ -176,6 +176,8 @@ this step PowerShell may refuse to run the script.
   -DryRun                   preview changes without modifying system
   -NoLAN                    force LAN discovery services off (offline gaming PC)
   -KeepSMB1                 keep SMB1 (very old NAS / Windows XP devices)
+  -KeepWindowsUpdate        keep Windows Update fully working (disabled
+                            by default since v1.10.8)
   -SkipDns                  do not change DNS servers
   -AutoDns                  probe resolvers and use the two fastest
                             (default: Google 8.8.8.8, 8.8.4.4)
@@ -251,6 +253,11 @@ this step PowerShell may refuse to run the script.
   Script stops at the restore point step
       System Restore is disabled on that PC. Nothing is broken - run again with
       -SkipRestorePoint.
+
+  Windows Update finds nothing / Defender definitions are old
+      Expected: updates are off by default since v1.10.8. Re-run with
+      -KeepWindowsUpdate, or update Defender manually in Windows Security
+      (Virus & threat protection -> Check for updates).
 
   UAC prompt does not appear
       Click the taskbar; the consent window is sometimes behind other windows.
