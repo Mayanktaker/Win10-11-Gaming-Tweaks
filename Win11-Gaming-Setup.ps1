@@ -1,4 +1,4 @@
-# © Mayanktaker Computers & Web Development | https://mayanktaker.com
+﻿# © Mayanktaker Computers & Web Development | https://mayanktaker.com
 <#
 .SYNOPSIS
     Windows 10 / 11 Gaming-Only PC Setup - one script for tweaks, cleanup,
@@ -133,7 +133,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.0
+    Version: 1.10.1
 #>
 
 [CmdletBinding()]
@@ -170,7 +170,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.0'
+$ScriptVersion = '1.10.1'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -214,10 +214,10 @@ $script:Changed = 0
 $script:Stopwatch = [Diagnostics.Stopwatch]::StartNew()
 
 # Initialize logs.txt with run banner
-$initBanner = "================================================================================`r`n" +
-              ("  Win11 Gaming Setup v{0} - Started {1} on {2}`r`n" -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) +
+$initBanner = "════════════════════════════════════════════════════════════════════════════════`r`n" +
+              ("  ◆ Win11 Gaming Setup v{0}  ·  {1}  ·  {2}`r`n" -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) +
               "  Created by Mayanktaker Computers & Web Development | https://mayanktaker.com`r`n" +
-              "================================================================================`r`n`r`n"
+              "════════════════════════════════════════════════════════════════════════════════`r`n`r`n"
 try { Set-Content -Path $script:LogTxtRoot -Value $initBanner -Encoding UTF8 -ErrorAction SilentlyContinue } catch { }
 if ($ScriptDir -ne $Root -and (Test-Path $ScriptDir)) {
     try { Set-Content -Path $script:LogTxtLocal -Value $initBanner -Encoding UTF8 -ErrorAction SilentlyContinue } catch { }
@@ -227,17 +227,18 @@ function Log {
     param([string]$Message, [string]$Color = 'Gray')
     Write-Host $Message -ForegroundColor $Color
     $line = ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $Message)
-    Add-Content -Path $script:LogFile -Value $line -ErrorAction SilentlyContinue
-    Add-Content -Path $script:LogTxtRoot -Value $line -ErrorAction SilentlyContinue
+    Add-Content -Path $script:LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+    Add-Content -Path $script:LogTxtRoot -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($ScriptDir -ne $Root -and (Test-Path $ScriptDir)) {
-        Add-Content -Path $script:LogTxtLocal -Value $line -ErrorAction SilentlyContinue
+        Add-Content -Path $script:LogTxtLocal -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     }
 }
 
 function Section {
     param([string]$Title)
     Log ''
-    Log ('=== {0} ===' -f $Title) 'Cyan'
+    Log ('  ► {0}' -f $Title) 'Cyan'
+    Log ('  {0}' -f ('─' * ($Title.Length + 2))) 'DarkCyan'
 }
 
 function Set-Reg {
@@ -268,10 +269,12 @@ function Get-SvcStartValue {
     return 3
 }
 
-Log ('Gaming Setup v{0}  |  {1}  |  {2}' -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) 'White'
-Log 'Created by Mayanktaker Computers & Web Development' 'Cyan'
-Log ('Log: {0}' -f $script:LogFile) 'DarkGray'
-Log ('Logs.txt: {0}' -f $script:LogTxtLocal) 'DarkGray'
+Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
+Log ('  ◆ Gaming Setup v{0}   ·   {1}   ·   {2}' -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) 'White'
+Log '  Created by Mayanktaker Computers & Web Development  ·  https://mayanktaker.com' 'Cyan'
+Log ('  Log: {0}' -f $script:LogFile) 'DarkGray'
+Log ('  Logs: {0}' -f $script:LogTxtLocal) 'DarkGray'
+Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
 if ($DryRun) { Log '  *** DRY-RUN MODE: no changes will be made ***' 'Yellow' }
 if ($KeepSearchUI) { Log '  Note: -KeepSearchUI is deprecated (the search UI is kept by default now)' 'DarkGray' }
 
@@ -309,12 +312,12 @@ if ($Audit) {
             $pass = & $TestBlock
             if ($pass) {
                 $script:checksPassed++
-                Log ('  [PASS]  {0}' -f $Name) 'Green'
+                Log ('  ✓ {0}' -f $Name) 'Green'
             } else {
-                Log ('  [DRIFT] {0}' -f $Name) 'Yellow'
+                Log ('  ✗ {0}' -f $Name) 'Yellow'
             }
         } catch {
-            Log ('  [WARN]  {0} (Error: {1})' -f $Name, $_.Exception.Message) 'DarkYellow'
+            Log ('  ! {0} (Error: {1})' -f $Name, $_.Exception.Message) 'DarkYellow'
         }
     }
 
@@ -405,6 +408,8 @@ if ($Audit) {
     $pct = if ($checksTotal -gt 0) { [math]::Round(($checksPassed / $checksTotal) * 100) } else { 100 }
     $scoreColor = if ($pct -ge 90) { 'Green' } elseif ($pct -ge 70) { 'Yellow' } else { 'Red' }
     Log ('  Checks passed           : {0} / {1} ({2}%)' -f $checksPassed, $checksTotal, $pct) $scoreColor
+    $filled = [int][math]::Floor($pct / 5)
+    Log ('  [{0}{1}]' -f ('█' * $filled), ('░' * (20 - $filled))) $scoreColor
     if ($pct -eq 100) {
         Log '  Status                  : OPTIMAL - Your system is fully tuned for maximum gaming performance!' 'Green'
     } elseif ($pct -ge 80) {
@@ -415,14 +420,14 @@ if ($Audit) {
     Log ('  Log file                : {0}' -f $script:LogFile) 'DarkGray'
     Log ('  Quick log (logs.txt)    : {0}' -f $script:LogTxtLocal) 'DarkGray'
     Log ''
-    Log '================================================================================' 'Cyan'
+    Log '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
     Log '  Created with ❤️ by Mayanktaker Computers & Web Development' 'Cyan'
     Log '  Website: https://mayanktaker.com' 'Green'
     Log ''
     Log '  ☕ Did this setup save your FPS or rescue your PC from Windows bloat?' 'Yellow'
     Log '     Fuel Mayank with a coffee: https://buymeacoffee.com/mayanktaker' 'Yellow'
     Log '     (Because caffeine converts directly into higher frame rates and zero micro-stutters!)' 'DarkGray'
-    Log '================================================================================' 'Cyan'
+    Log '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
     Log ''
 
     $drift = $checksTotal - $checksPassed
@@ -1774,7 +1779,8 @@ if ($SkipDns) {
                     Log ('  [DRY] DNS on {0}: {1}' -f $nic.Name, ($final -join ', ')) 'DarkGray'
                 } else {
                     Set-DnsClientServerAddress -InterfaceIndex $nic.InterfaceIndex -ServerAddresses $final -ErrorAction Stop
-                    Log ('  DNS on {0}: {1}  (IPv4 address untouched, local DNS kept as fallback)' -f $nic.Name, ($final -join ', ')) 'Green'
+                    $dnsNote = if ($local.Count -gt 0) { '(IPv4 address untouched, local DNS kept as fallback)' } else { '(IPv4 address untouched, no local DNS was configured)' }
+                    Log ('  DNS on {0}: {1}  {2}' -f $nic.Name, ($final -join ', '), $dnsNote) 'Green'
                 }
             } catch {
                 Log ('  DNS tweak skipped for {0}: {1}' -f $nic.Name, $_.Exception.Message) 'DarkYellow'
@@ -1941,10 +1947,10 @@ $revertTxtLocal = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'logs.txt' } else
 function RLog([string]$msg, [string]$color = 'Gray') {
     Write-Host $msg -ForegroundColor $color
     $line = ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $msg)
-    Add-Content -Path $revertLog -Value $line -ErrorAction SilentlyContinue
-    Add-Content -Path $revertTxtRoot -Value $line -ErrorAction SilentlyContinue
+    Add-Content -Path $revertLog -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+    Add-Content -Path $revertTxtRoot -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($revertTxtLocal -and $PSScriptRoot -ne $root -and (Test-Path $PSScriptRoot)) {
-        Add-Content -Path $revertTxtLocal -Value $line -ErrorAction SilentlyContinue
+        Add-Content -Path $revertTxtLocal -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     }
 }
 
@@ -2157,10 +2163,10 @@ RLog 'Revert complete. Reboot recommended.' 'Cyan'
 RLog 'Note: uninstalled Store apps have to be installed again from the Store.' 'Yellow'
 RLog ('Revert log: {0}' -f $revertLog) 'DarkGray'
 RLog ''
-RLog '================================================================================' 'Cyan'
+RLog '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
 RLog '  Created with ❤️ by Mayanktaker Computers & Web Development' 'Cyan'
 RLog '  Website: https://mayanktaker.com' 'Green'
-RLog '================================================================================' 'Cyan'
+RLog '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
 '@
 $revertTargets = @(
     (Join-Path $Root 'Revert.ps1'),
@@ -2188,16 +2194,16 @@ Log ('  Log file                : {0}' -f $script:LogFile) 'DarkGray'
 Log ('  Quick log (logs.txt)    : {0}' -f $script:LogTxtLocal) 'DarkGray'
 Log ('  Revert                  : {0}' -f (Join-Path $ScriptDir 'Revert.ps1')) 'DarkGray'
 Log ''
-Log '  Please reboot so every change takes full effect.' 'Yellow'
+Log '  ► Please reboot so every change takes full effect.' 'Yellow'
 Log ''
-Log '================================================================================' 'Cyan'
+Log '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
 Log '  Created with ❤️ by Mayanktaker Computers & Web Development' 'Cyan'
 Log '  Website: https://mayanktaker.com' 'Green'
 Log ''
 Log '  ☕ Did this setup save your FPS or rescue your PC from Windows bloat?' 'Yellow'
 Log '     Fuel Mayank with a coffee: https://buymeacoffee.com/mayanktaker' 'Yellow'
 Log '     (Because caffeine converts directly into higher frame rates and zero micro-stutters!)' 'DarkGray'
-Log '================================================================================' 'Cyan'
+Log '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
 Log ''
 
 if (-not $NoPause) { Read-Host 'Press Enter to close' }

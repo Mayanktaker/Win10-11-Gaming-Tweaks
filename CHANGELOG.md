@@ -2,6 +2,15 @@
 
 # Changelog
 
+## [1.10.1]
+
+### What's new
+- Prettier console output: section headers, `✓` / `✗` audit markers, a progress bar on the audit score and cleaner banners — no behavior changed.
+- Fixed garbled emoji (`â¤ï¸`) in log files: all log appends are now UTF8, and both scripts ship with a UTF-8 BOM so PowerShell 5.1 decodes them correctly.
+- The DNS log line now tells the truth: it only claims "local DNS kept as fallback" when a local resolver was actually found.
+
+---
+
 ## [1.10.0]
 
 ### What's new

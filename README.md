@@ -1,6 +1,6 @@
 <!-- © Mayanktaker Computers & Web Development | https://mayanktaker.com -->
 
-# 🎮 Windows Gaming Setup
+# 🎮 Win10-11 Gaming Tweaks
 
 > Turn a Windows 10 / 11 PC (Home, Pro, LTSC, up to 26H2+) into a lean gaming-only machine — one script, one click to undo.
 
@@ -8,8 +8,12 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.1-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
+
+```bash
+git clone https://github.com/Mayanktaker/Win10-11-Gaming-Tweaks.git
+```
 
 ---
 
@@ -22,11 +26,11 @@
 | Double-click this | To do this |
 |---|---|
 | `RUN-AS-ADMIN.cmd` | Run the setup |
-| `CHECK-SETUP.cmd` | Audit tweaks + detect Windows Update drift (reports a score, exits with the drift count) |
+| `CHECK-SETUP.cmd` | Audit tweaks + detect Windows Update drift (score + drift count) |
 | `VIEW-LOGS.cmd` | Open the latest log in Notepad |
 | `REVERT-AS-ADMIN.cmd` | Undo everything |
 
-No typing needed. Full copy-paste commands are in [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt).
+No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt).
 
 ---
 
@@ -34,7 +38,7 @@ No typing needed. Full copy-paste commands are in [`RUN-COMMANDS.txt`](RUN-COMMA
 
 | Area | Change |
 |---|---|
-| UI | Faster menus, no animations or transparency (opt-out: `-KeepTransparency`), classic right-click menu only with `-ClassicContextMenu` |
+| UI | Faster menus, no animations or transparency, classic right-click menu only with `-ClassicContextMenu` |
 | Power | High/Ultimate Performance plan, no sleep/hibernate, CPU min 100%, PCIe ASPM off |
 | Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS only with `-EnableHAGS` |
 | Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off — search UI **kept** unless `-DisableSearchUI` |
@@ -43,30 +47,29 @@ No typing needed. Full copy-paste commands are in [`RUN-COMMANDS.txt`](RUN-COMMA
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, logs — frees GBs |
 | Services | ~60 slimmed, but core Windows, LAN, security, audio, GPU and Xbox services are protected; WiFi/Bluetooth/camera/scanner services only touched if the hardware is missing |
 | Network | RSS on, Nagle off, NIC power-saving off, SMB1 off, fastest public DNS (IP never changed) |
-| Time | Time zone → IST (UTC +5:30), 12-hour AM/PM clock, sync via Google NTP (`-SkipTimeTune` to skip) |
+| Time | Time zone → IST (UTC +5:30), 12-hour AM/PM clock, sync via Google NTP |
 | Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted before any change |
 
 It never disables Defender, Firewall, SmartScreen or Windows Update, and never touches personal files.
 
 ---
 
-## 🎛️ Flags you will actually use
+## 🧭 Which flags should I use?
 
-| Flag | Meaning |
+| If you… | Run with |
 |---|---|
-| *(none)* | Recommended defaults for a gaming PC |
-| `-KeepPrintSpooler` | You print from this PC |
-| `-KeepWindowsSearch` | You search file contents a lot |
-| `-DisableSearchUI` | Also remove the taskbar search UI (~250 MB RAM) |
-| `-DisableBrowserUpdaters` | Also disable Edge/Chrome/Java updater services, tasks and auto-start entries |
-| `-ClassicContextMenu` | Old right-click menu on Windows 11 |
-| `-EmptyRecycleBin` | Also empty the Recycle Bin |
-| `-Audit` | Check only — no changes, exits with drift count |
-| `-DryRun` | Preview what would change |
-| `-SkipDns` / `-SkipTimeTune` | Leave DNS / time settings alone |
-| `-NoPause` | No "press Enter" at the end (unattended runs) |
+| Just want a faster gaming PC | No flags — defaults are the recommendation |
+| Print from this PC | `-KeepPrintSpooler` |
+| Search file contents a lot | `-KeepWindowsSearch` |
+| Want maximum debloat, never use taskbar search | `-DisableSearchUI` |
+| Update browsers yourself, hate background updaters | `-DisableBrowserUpdaters` |
+| Are on a company network or outside India | `-SkipDns -SkipTimeTune` |
+| Like transparent windows | `-KeepTransparency` |
+| Only want to check health, change nothing | `-Audit` |
+| Want to see what would happen first | `-DryRun` |
+| Print + need search + hate updaters (typical office PC) | `-KeepPrintSpooler -KeepWindowsSearch -DisableBrowserUpdaters` |
 
-All flags are in [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt).
+Full list with details: [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt) (flags section).
 
 ---
 
@@ -82,7 +85,7 @@ Double-click **`REVERT-AS-ADMIN.cmd`**. Services, registry, tasks, DNS, Defender
 |---|---|
 | "Running scripts is disabled" | Use the `.cmd` launcher (it passes `-ExecutionPolicy Bypass`) |
 | Nothing changes / access denied | Run as Administrator |
-| Other PCs missing in Explorer → Network | Make sure the network profile is Private, then re-run without `-NoLAN` |
+| Other PCs missing in Explorer → Network | Make sure the network profile is Private, re-run without `-NoLAN` |
 | Search UI missing | Re-run the script without `-DisableSearchUI` (it auto-restores), or use Revert |
 | File-content search broken | Expected — `WSearch` is off; re-run with `-KeepWindowsSearch` |
 | Printing stopped | Expected — re-run with `-KeepPrintSpooler` |

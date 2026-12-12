@@ -37,7 +37,7 @@ jobs:
           if [ -z "$TAG_NAME" ]; then
             TAG_NAME="$(git describe --tags --abbrev=0 2>/dev/null || echo 'latest')"
           fi
-          ZIP_NAME="win11-gaming-setup-${TAG_NAME}.zip"
+          ZIP_NAME="win10-11-gaming-tweaks-${TAG_NAME}.zip"
           echo "Packaging ${ZIP_NAME}..."
           zip -9 "${ZIP_NAME}" \
             Win11-Gaming-Setup.ps1 \

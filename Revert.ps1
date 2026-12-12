@@ -1,4 +1,4 @@
-# © Mayanktaker Computers & Web Development | https://mayanktaker.com
+﻿# © Mayanktaker Computers & Web Development | https://mayanktaker.com
 # Revert.ps1 - undo Win11 Gaming Setup (run as Administrator)
 #Requires -RunAsAdministrator
 $ErrorActionPreference = 'Continue'
@@ -13,10 +13,10 @@ $revertTxtLocal = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'logs.txt' } else
 function RLog([string]$msg, [string]$color = 'Gray') {
     Write-Host $msg -ForegroundColor $color
     $line = ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $msg)
-    Add-Content -Path $revertLog -Value $line -ErrorAction SilentlyContinue
-    Add-Content -Path $revertTxtRoot -Value $line -ErrorAction SilentlyContinue
+    Add-Content -Path $revertLog -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+    Add-Content -Path $revertTxtRoot -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($revertTxtLocal -and $PSScriptRoot -ne $root -and (Test-Path $PSScriptRoot)) {
-        Add-Content -Path $revertTxtLocal -Value $line -ErrorAction SilentlyContinue
+        Add-Content -Path $revertTxtLocal -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
     }
 }
 
@@ -229,7 +229,7 @@ RLog 'Revert complete. Reboot recommended.' 'Cyan'
 RLog 'Note: uninstalled Store apps have to be installed again from the Store.' 'Yellow'
 RLog ('Revert log: {0}' -f $revertLog) 'DarkGray'
 RLog ''
-RLog '================================================================================' 'Cyan'
+RLog '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
 RLog '  Created with ❤️ by Mayanktaker Computers & Web Development' 'Cyan'
 RLog '  Website: https://mayanktaker.com' 'Green'
-RLog '================================================================================' 'Cyan'
+RLog '════════════════════════════════════════════════════════════════════════════════' 'Cyan'
