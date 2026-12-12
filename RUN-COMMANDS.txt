@@ -55,14 +55,14 @@ this step PowerShell may refuse to run the script.
 
   Useful variations (copy one line):
 
-      # Keep printing + empty the Recycle Bin
-      powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepPrintSpooler -EmptyRecycleBin
+      # Keep printing (Recycle Bin is emptied by default now)
+      powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepPrintSpooler
 
       # Keep Windows Search indexing (if you search file contents a lot)
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepWindowsSearch
 
       # Maximum free space (adds DISM component cleanup, can take 10-30 min)
-      powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -EmptyRecycleBin -DeepComponentCleanup
+      powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -DeepComponentCleanup
 
       # No app removal, no cleanup (tweaks + services only)
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -SkipDebloat -SkipCleanup
@@ -174,13 +174,16 @@ this step PowerShell may refuse to run the script.
   -NoLAN                    force LAN discovery services off (offline gaming PC)
   -KeepSMB1                 keep SMB1 (very old NAS / Windows XP devices)
   -SkipDns                  do not change DNS servers
+  -AutoDns                  probe resolvers and use the two fastest
+                            (default: Google 8.8.8.8, 8.8.4.4)
   -DnsKeepLocalFirst        keep the router/AD DNS first, append fastest public DNS
   -SkipDebloat              do not remove Store apps
   -SkipCleanup              skip disk cleanup + Windows Update cache reset
   -SkipRestorePoint         do not create a System Restore point
   -KeepOldRestorePoints     keep existing restore points (old ones are purged
                             by default, newest kept, then a fresh point made)
-  -EmptyRecycleBin          empty the Recycle Bin
+  -EmptyRecycleBin          deprecated no-op, bin is emptied by default now
+  -KeepRecycleBin           keep Recycle Bin contents
   -DisableMouseAcceleration mouse acceleration off (FPS aiming)
   -DisableSysMain           force-disable SysMain (auto-off on SSD, kept on HDD)
   -DeepComponentCleanup     DISM /StartComponentCleanup /ResetBase
@@ -190,9 +193,10 @@ this step PowerShell may refuse to run the script.
  DNS (the IP address is never changed)
 --------------------------------------------------------------------------------
 
-  The script probes Cloudflare (1.1.1.1 / 1.0.0.1), Google (8.8.8.8 / 8.8.4.4),
-  Quad9 (9.9.9.9) and OpenDNS (208.67.222.222) on TCP port 53, then puts the
-  two fastest on every active physical adapter. The old router/AD DNS is kept
+  By default the script puts Google Public DNS (8.8.8.8 / 8.8.4.4) on every
+  active physical adapter. With -AutoDns it instead probes Cloudflare
+  (1.1.1.1 / 1.0.0.1), Google, Quad9 (9.9.9.9) and OpenDNS (208.67.222.222)
+  on TCP port 53 and uses the two fastest. The old router/AD DNS is kept
   as a fallback so local and LAN names still resolve. Original values are
   saved in  C:\ProgramData\Win11GamingSetup\backup\dns-backup.json .
 

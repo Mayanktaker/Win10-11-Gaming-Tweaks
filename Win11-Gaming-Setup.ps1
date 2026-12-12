@@ -25,7 +25,7 @@
           SSDP / UPnP / Function Discovery stay ON when the machine is on a LAN,
           so other Windows/Linux PCs remain visible in Explorer > Network
       7.  Internet / network tuning (RSS, Nagle off, QoS, NIC power saving,
-          fastest DNS auto-detected and added - the IP address is never changed)
+          Google DNS by default (-AutoDns probes the fastest instead) - the IP address is never changed)
       8.  Icon + thumbnail cache rebuild
       9.  Automatic backup + Revert.ps1 generator
 
@@ -57,7 +57,11 @@
     Turn mouse acceleration off (FPS aiming). Off by default, it changes the feel.
 
 .PARAMETER EmptyRecycleBin
-    Empty the Recycle Bin.
+    Deprecated no-op: the Recycle Bin is emptied by default since v1.10.5.
+    Accepted so old commands keep working; pass -KeepRecycleBin to keep it.
+
+.PARAMETER KeepRecycleBin
+    Keep Recycle Bin contents (it is emptied by default since v1.10.5).
 
 .PARAMETER DeepComponentCleanup
     Run DISM component store cleanup with /ResetBase (can take 10-30 minutes).
@@ -110,6 +114,10 @@
 .PARAMETER SkipDns
     Do not touch DNS servers at all (IP address is never changed either way).
 
+.PARAMETER AutoDns
+    Probe well-known resolvers and use the two fastest instead of the
+    default Google Public DNS (8.8.8.8, 8.8.4.4).
+
 .PARAMETER DisableBrowserUpdaters
     Deprecated no-op: updaters are pruned by default since v1.10.3.
     Accepted so old commands keep working; pass -KeepBrowserUpdaters
@@ -150,7 +158,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.4
+    Version: 1.10.5
 #>
 
 [CmdletBinding()]
@@ -165,6 +173,7 @@ param(
     [switch]$DisableSysMain,
     [switch]$DisableMouseAcceleration,
     [switch]$EmptyRecycleBin,
+    [switch]$KeepRecycleBin,
     [switch]$DeepComponentCleanup,
     [switch]$SkipDebloat,
     [switch]$KeepDefenderDailyScan,
@@ -180,6 +189,7 @@ param(
     [switch]$EnableHAGS,
     [switch]$DryRun,
     [switch]$SkipDns,
+    [switch]$AutoDns,
     [switch]$DnsKeepLocalFirst,
     [switch]$NoPause,
     [switch]$DisableBrowserUpdaters,
@@ -192,7 +202,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.4'
+$ScriptVersion = '1.10.5'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -303,6 +313,7 @@ if ($DryRun) { Log '  *** DRY-RUN MODE: no changes will be made ***' 'Yellow' }
 if ($KeepSearchUI) { Log '  Search UI will be kept (-KeepSearchUI)' 'DarkGray' }
 if ($DisableSearchUI) { Log '  Note: -DisableSearchUI is deprecated (removal is the default now)' 'DarkGray' }
 if ($ClassicContextMenu) { Log '  Note: -ClassicContextMenu is deprecated (classic menu is the default now)' 'DarkGray' }
+if ($EmptyRecycleBin) { Log '  Note: -EmptyRecycleBin is deprecated (bin is emptied by default now)' 'DarkGray' }
 if ($DisableBrowserUpdaters) { Log '  Note: -DisableBrowserUpdaters is deprecated (pruning is the default now)' 'DarkGray' }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -1461,8 +1472,8 @@ if ($SkipCleanup) {
         ForEach-Object { try { $logBytes += $_.Length; Remove-Item $_.FullName -Force -ErrorAction Stop } catch { } }
     Log ('  - Windows logs: {0:N0} MB freed' -f ($logBytes / 1MB)) 'Green'
 
-    if ($EmptyRecycleBin) {
-        try { Clear-RecycleBin -Force -ErrorAction Stop; Log '  - Recycle Bin emptied' 'Green' } catch { }
+    if (-not $KeepRecycleBin) {
+        try { Clear-RecycleBin -Force -ErrorAction Stop; Log '  - Recycle Bin emptied (default; pass -KeepRecycleBin to keep it)' 'Green' } catch { }
     }
 
     if ($DeepComponentCleanup) {
@@ -1831,9 +1842,10 @@ if ($DryRun) {
     Net 'ipconfig /flushdns'
 }
 
-# --- Fastest DNS resolver (IP address is NEVER changed) -------------------
-# Probe well-known resolvers on TCP/53 and use the two fastest. The currently
-# configured DNS is kept as a fallback so local/LAN names still resolve.
+# --- DNS: Google Public DNS by default (IP address is NEVER changed) -----
+# Default resolvers are 8.8.8.8 + 8.8.4.4; pass -AutoDns to probe
+# well-known resolvers on TCP/53 and use the two fastest instead. The
+# currently configured DNS is kept as a fallback so local/LAN names resolve.
 if ($SkipDns) {
     Log '  DNS change skipped (-SkipDns)' 'DarkGray'
 } else {
@@ -1852,13 +1864,19 @@ if ($SkipDns) {
         finally { if ($client) { $client.Close() } }
     }
 
-    $dnsPool = @('1.1.1.1','1.0.0.1','8.8.8.8','8.8.4.4','9.9.9.9','208.67.222.222')
     $dnsRanks = @()
-    foreach ($ip in $dnsPool) {
-        $rank = [PSCustomObject]@{ IP = $ip; Ms = (Test-DnsTcp -Address $ip) }
-        $dnsRanks += $rank
+    if ($AutoDns) {
+        $dnsPool = @('1.1.1.1','1.0.0.1','8.8.8.8','8.8.4.4','9.9.9.9','208.67.222.222')
+        foreach ($ip in $dnsPool) {
+            $rank = [PSCustomObject]@{ IP = $ip; Ms = (Test-DnsTcp -Address $ip) }
+            $dnsRanks += $rank
+        }
+        $best = @($dnsRanks | Where-Object { $_.Ms -lt 9999 } | Sort-Object Ms | Select-Object -First 2 -ExpandProperty IP)
+    } else {
+        # Google Public DNS is the default: fast anycast, DNSSEC, filtered
+        $best = @('8.8.8.8', '8.8.4.4')
+        Log '  Default DNS -> Google (8.8.8.8, 8.8.4.4); pass -AutoDns to probe the fastest' 'DarkGray'
     }
-    $best = @($dnsRanks | Where-Object { $_.Ms -lt 9999 } | Sort-Object Ms | Select-Object -First 2 -ExpandProperty IP)
 
     if ($best.Count -eq 0) {
         Log '  No public DNS reachable right now - DNS left unchanged' 'DarkYellow'
@@ -1893,7 +1911,9 @@ if ($SkipDns) {
         if ($dnsBackup.Count -gt 0 -and -not $DryRun -and -not (Test-Path (Join-Path $BakDir 'dns-backup.json'))) {
             $dnsBackup | ConvertTo-Json -Depth 3 | Set-Content -Path (Join-Path $BakDir 'dns-backup.json') -Encoding UTF8
         }
-        Log ('  Fastest resolvers: {0}' -f (($dnsRanks | Sort-Object Ms | Select-Object -First 3 | ForEach-Object { '{0}={1}ms' -f $_.IP, $_.Ms }) -join ', ')) 'DarkGray'
+        if ($AutoDns) {
+            Log ('  Fastest resolvers: {0}' -f (($dnsRanks | Sort-Object Ms | Select-Object -First 3 | ForEach-Object { '{0}={1}ms' -f $_.IP, $_.Ms }) -join ', ')) 'DarkGray'
+        }
         if (-not $DryRun) { Net 'ipconfig /flushdns' }
     }
 }

@@ -2,6 +2,14 @@
 
 # Changelog
 
+## [1.10.5]
+
+### What's new
+- DNS: Google Public DNS (8.8.8.8, 8.8.4.4) is now the default. New `-AutoDns` probes well-known resolvers and uses the two fastest instead.
+- Recycle Bin is emptied by default. New `-KeepRecycleBin` opts out; `-EmptyRecycleBin` is now a deprecated no-op.
+
+---
+
 ## [1.10.4]
 
 ### What's new
