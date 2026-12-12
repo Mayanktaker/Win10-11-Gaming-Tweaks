@@ -29,9 +29,11 @@ echo   Detecting Windows Update drift and verifying settings...
 echo.
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Win11-Gaming-Setup.ps1" -Audit -ElevatedChild -NoPause
+set DRIFT=%ERRORLEVEL%
 
 echo.
-echo   Audit finished. Check results above or in logs.txt.
+echo   Audit finished with %DRIFT% drifted check(s). 0 = fully optimized.
+echo   Check results above or in logs.txt.
 echo   Website: https://mayanktaker.com
 echo   ☕ Fuel Mayank with coffee: https://buymeacoffee.com/mayanktaker
 echo.

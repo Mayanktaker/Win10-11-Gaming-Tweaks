@@ -109,6 +109,17 @@
 .PARAMETER SkipDns
     Do not touch DNS servers at all (IP address is never changed either way).
 
+.PARAMETER DisableBrowserUpdaters
+    Disable Edge / Chrome / Java updater services, scheduled tasks,
+    auto-start entries and Java auto-update (opt-in; browsers then only
+    update when opened - less background activity).
+
+.PARAMETER SkipTimeTune
+    Do not change time zone, clock format or time-sync server.
+
+.PARAMETER KeepTransparency
+    Keep window transparency effects (they are off by default).
+
 .PARAMETER NoPause
     Do not wait for a key press at the end (used for unattended runs).
 
@@ -122,7 +133,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.9.0
+    Version: 1.10.0
 #>
 
 [CmdletBinding()]
@@ -151,12 +162,15 @@ param(
     [switch]$SkipDns,
     [switch]$DnsKeepLocalFirst,
     [switch]$NoPause,
+    [switch]$DisableBrowserUpdaters,
+    [switch]$SkipTimeTune,
+    [switch]$KeepTransparency,
     [switch]$ElevatedChild
 )
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.9.0'
+$ScriptVersion = '1.10.0'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -272,7 +286,6 @@ Log ('RAM: {0:N1} GB' -f ($cs.TotalPhysicalMemory / 1GB)) 'DarkGray'
 # build is skipped instead of failing.
 $winBuild = [int]$os.BuildNumber
 $IsWin11  = $winBuild -ge 22000
-$IsWin10  = ($winBuild -ge 10240) -and ($winBuild -lt 22000)
 $IsLTSC   = ($os.Caption -match 'LTSC|EnterpriseS|IoT') -or ($os.OperatingSystemSKU -in 125,126,129)
 $IsWin11_24H2Plus = $winBuild -ge 26100
 Log ('Family: {0} ({1})' -f $(if ($IsWin11) { if ($IsWin11_24H2Plus) { 'Windows 11 (24H2 - 26H2+)' } else { 'Windows 11' } } else { 'Windows 10 (22H2 / legacy)' }), $(if ($IsLTSC) { 'LTSC / Enterprise' } else { 'Consumer / Standard' })) 'DarkGray'
@@ -412,8 +425,10 @@ if ($Audit) {
     Log '================================================================================' 'Cyan'
     Log ''
 
+    $drift = $checksTotal - $checksPassed
+    Log ('  Exit code               : {0} (0 = fully optimized)' -f $drift) 'DarkGray'
     if (-not $NoPause) { Read-Host 'Press Enter to close' }
-    return
+    exit $drift
 }
 
 $freeBefore = [math]::Round((Get-PSDrive -Name ($env:SystemDrive -replace ':','')).Free / 1GB, 2)
@@ -457,6 +472,12 @@ $regBackups = @(
     @{ H = 'HKCU'; P = 'Software\Policies\Microsoft\Windows\WindowsCopilot'; F = 'user-policy-copilot.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'; F = 'policy-do.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Edge'; F = 'policy-edge.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Google\Chrome'; F = 'policy-chrome.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\JavaSoft\Java Update\Policy'; F = 'javaupdate.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\WOW6432Node\JavaSoft\Java Update\Policy'; F = 'javaupdate-wow64.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchIndexer.exe\PerfOptions'; F = 'ifeo-searchindexer.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchProtocolHost.exe\PerfOptions'; F = 'ifeo-searchprotocolhost.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchFilterHost.exe\PerfOptions'; F = 'ifeo-searchfilterhost.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\DataCollection'; F = 'policy-datacollection.reg' },
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo'; F = 'policy-advertisinginfo.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'; F = 'user-advertisinginfo.reg' },
@@ -471,6 +492,7 @@ $regBackups = @(
     @{ H = 'HKLM'; P = 'SOFTWARE\Policies\Microsoft\Windows\Psched'; F = 'policy-psched.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'; F = 'tcpip-interfaces.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; F = 'user-policy-explorer.reg' },
+    @{ H = 'HKCU'; P = 'Control Panel\International'; F = 'international.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; F = 'user-visualeffects.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\GameBar'; F = 'gamebar.reg' },
     @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; F = 'graphicsdrivers.reg' }
@@ -521,7 +543,11 @@ Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewAlphaSelect' 0
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewShadow' 0
-Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0
+if ($KeepTransparency) {
+    Log '  Transparency kept (-KeepTransparency)' 'DarkGray'
+} else {
+    Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0
+}
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCopilotButton' 0
 # Taskbar search style is never forced - SearchboxTaskbarMode stays untouched
 Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations' 0
@@ -536,6 +562,41 @@ if ($DisableMouseAcceleration) {
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold1' '0' 'String'
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' '0' 'String'
     Log '  Mouse acceleration disabled'
+}
+
+# ================================================================ 1b. DATE / TIME (IST)
+Section 'Date / time (India Standard Time)'
+if ($SkipTimeTune) {
+    Log '  Skipped (-SkipTimeTune).'
+} elseif ($DryRun) {
+    Log '  [DRY] time zone, clock format and time server untouched' 'DarkGray'
+} else {
+    try {
+        Set-TimeZone -Id 'India Standard Time' -ErrorAction Stop
+        Log '  Time zone -> India Standard Time (UTC +5:30)' 'Green'
+    } catch {
+        Log ('  Time zone change skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
+    }
+    # 12-hour clock with AM/PM, Indian date format
+    $intl = 'HKCU:\Control Panel\International'
+    Set-Reg $intl 'sShortTime' 'h:mm tt' 'String'
+    Set-Reg $intl 'sTimeFormat' 'h:mm:ss tt' 'String'
+    Set-Reg $intl 'sShortDate' 'dd-MM-yyyy' 'String'
+    Set-Reg $intl 'sLongDate' 'dd MMMM yyyy' 'String'
+    Log '  12-hour clock with AM/PM, dd-MM-yyyy'
+    # Windows Time: automatic start + Google Public NTP (time.google.com)
+    try {
+        if (-not $svcOriginal.ContainsKey('w32time')) { $svcOriginal['w32time'] = [int](Get-SvcStartValue 'w32time') }
+        & sc.exe config w32time start= demand 2>&1 | Out-Null
+        Start-Service -Name w32time -ErrorAction SilentlyContinue
+        & w32tm.exe /config /manualpeerlist:'time.google.com,0x8' /syncfromflags:manual /update 2>&1 | Out-Null
+        Restart-Service -Name w32time -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        & w32tm.exe /resync /force 2>&1 | Out-Null
+        Log '  Time sync -> time.google.com (Google Public NTP)' 'Green'
+    } catch {
+        Log ('  Time sync tweak skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
+    }
 }
 
 # ================================================================ 2. POWER
@@ -750,7 +811,54 @@ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'AllowCrossDeviceClip
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'StartupBoostEnabled' 0
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'BackgroundModeEnabled' 0
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'HubsSidebarEnabled' 0
+# Chrome: fully close on exit instead of lingering in the background
+Set-Reg 'HKLM:\SOFTWARE\Policies\Google\Chrome' 'BackgroundModeEnabled' 0
 Log '  Ads / suggestions / CEIP / Advertising ID / Edge boost off'
+
+# --- Browser / Java updaters (opt-in: -DisableBrowserUpdaters) ---
+if ($DisableBrowserUpdaters) {
+    # Java auto-update policy (32-bit and 64-bit)
+    foreach ($j in @('HKLM:\SOFTWARE\JavaSoft\Java Update\Policy','HKLM:\SOFTWARE\WOW6432Node\JavaSoft\Java Update\Policy')) {
+        Set-Reg $j 'EnableJavaUpdate' 0
+        Set-Reg $j 'EnableAutoUpdateCheck' 0
+    }
+    # Edge/Chrome/Java auto-start Run entries (backed up so Revert restores them)
+    $runBakFile = Join-Path $BakDir 'run-entries-backup.json'
+    $runBak = [System.Collections.Generic.List[object]]::new()
+    if (Test-Path $runBakFile) {
+        try { foreach ($e in @(Get-Content $runBakFile -Raw | ConvertFrom-Json)) { $runBak.Add($e) } } catch { }
+    }
+    $runKeys = @(
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+    )
+    $upPattern = 'MicrosoftEdgeAutoLaunch|GoogleChromeAutoLaunch|SunJavaUpdateSched|jusched|JavaUpdate|GoogleUpdate|GoogleUpdater|EdgeAutoLaunch'
+    foreach ($k in $runKeys) {
+        if (-not (Test-Path -LiteralPath $k)) { continue }
+        $props = Get-ItemProperty -Path $k -ErrorAction SilentlyContinue
+        foreach ($p in @($props.PSObject.Properties)) {
+            if ($p.Name -like 'PS*') { continue }
+            if ($p.Name -match $upPattern) {
+                if ($DryRun) {
+                    Log ('  [DRY] remove startup entry: {0}' -f $p.Name) 'DarkGray'
+                } else {
+                    $kind = 'String'
+                    try { $kind = [string](Get-Item -LiteralPath $k -ErrorAction Stop).GetValueKind($p.Name) } catch { }
+                    $runBak.Add([PSCustomObject]@{ Key = $k; Name = $p.Name; Value = [string]$p.Value; Type = $kind })
+                    Remove-ItemProperty -Path $k -Name $p.Name -Force -ErrorAction SilentlyContinue
+                    Log ('  - removed startup entry: {0}' -f $p.Name) 'DarkGray'
+                }
+            }
+        }
+    }
+    if (-not $DryRun -and $runBak.Count -gt 0) {
+        $runBak | ConvertTo-Json | Set-Content -Path $runBakFile -Encoding UTF8
+    }
+    Log '  Updater services/tasks pruned in step 6 (services backed up, tasks re-enabled on revert)'
+} else {
+    Log '  Browser/Java updaters kept (pass -DisableBrowserUpdaters to prune)' 'DarkGray'
+}
 
 # --- Start menu search: local results only, no Bing / web engine ---
 # The search UI is a WebView2 app on Windows 11. Web results make it load an
@@ -1038,6 +1146,33 @@ try {
     } else {
         Log '  Set-MpPreference not available (third-party antivirus?) - skipped' 'DarkYellow'
     }
+
+    # Defender scheduled tasks -> low priority (complements the scan CPU cap)
+    $defTasks = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\Windows Defender\' -ErrorAction SilentlyContinue)
+    if ($defTasks.Count -gt 0) {
+        $defBakFile = Join-Path $BakDir 'defender-tasks-backup.json'
+        if (-not $DryRun -and -not (Test-Path $defBakFile)) {
+            $defRows = @()
+            foreach ($dt in $defTasks) {
+                $defRows += [PSCustomObject]@{ Path = $dt.TaskPath; Name = $dt.TaskName; Priority = $dt.Settings.Priority }
+            }
+            $defRows | ConvertTo-Json | Set-Content -Path $defBakFile -Encoding UTF8
+        }
+        foreach ($dt in $defTasks) {
+            if ($DryRun) {
+                Log ('  [DRY] Defender task priority -> 9: {0}' -f $dt.TaskName) 'DarkGray'
+                continue
+            }
+            try {
+                $st = $dt.Settings
+                $st.Priority = 9
+                Set-ScheduledTask -TaskPath $dt.TaskPath -TaskName $dt.TaskName -Settings $st -ErrorAction Stop | Out-Null
+                Log ('  - Defender task low priority: {0}' -f $dt.TaskName) 'DarkGray'
+            } catch {
+                Log ('  - Defender task priority skipped: {0}' -f $dt.TaskName) 'DarkYellow'
+            }
+        }
+    }
 } catch {
     Log ('  Defender tweak partial: {0}' -f $_.Exception.Message) 'DarkYellow'
 }
@@ -1189,6 +1324,13 @@ if ($SkipCleanup) {
     Clear-Dir "$env:LOCALAPPDATA\AMD\DxCache" 'AMD shader cache'
     Clear-Dir "$env:LOCALAPPDATA\Intel\ShaderCache" 'Intel shader cache'
     Clear-Dir "$env:LOCALAPPDATA\Microsoft\Windows\INetCache" 'INetCache'
+    Clear-Dir "$env:LOCALAPPDATA\Microsoft\Windows\Caches" 'Windows caches'
+    Clear-Dir 'C:\ProgramData\NVIDIA Corporation\NV_Cache' 'NVIDIA NV cache'
+    # Font cache data files (rebuilt automatically on next boot)
+    try {
+        Get-ChildItem 'C:\Windows\ServiceProfiles\LocalService\AppData\Local' -Filter 'FontCache*.dat' -Force -ErrorAction Stop |
+            ForEach-Object { try { Remove-Item $_.FullName -Force -ErrorAction Stop; Log ('  - FontCache: removed {0}' -f $_.Name) 'DarkGray' } catch { } }
+    } catch { }
     Clear-Dir 'C:\ProgramData\Microsoft\Windows\WER\Temp' 'WER temp'
 
     # Delivery Optimization cache
@@ -1432,7 +1574,17 @@ else { Log '  KEEP  Spooler (requested)' 'DarkGray' }
 
 if (-not $KeepWindowsSearch) {
     Set-SvcStart 'WSearch' 'disabled' 'indexing off (resource saving)'
-} else { Log '  KEEP  WSearch (requested)' 'DarkGray' }
+} else {
+    Log '  KEEP  WSearch (requested)' 'DarkGray'
+    # Search is kept, but its indexer processes still yield CPU to games
+    foreach ($exe in @('SearchIndexer.exe','SearchProtocolHost.exe','SearchFilterHost.exe')) {
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\' + $exe + '\PerfOptions'
+        Set-Reg $k 'CpuPriorityClass' 1
+        Set-Reg $k 'IoPriority' 1
+        Set-Reg $k 'PagePriority' 1
+    }
+    Log '  Search indexer processes -> Idle CPU priority (IFEO)' 'DarkGray'
+}
 
 # SysMain: disable on SSD, keep on HDD (prefetch helps app launch on spinning disks)
 $sysMainDecision = 'keep'
@@ -1515,6 +1667,39 @@ Set-SvcStart 'MixedRealityOpenXRSvc' 'disabled' 'mixed reality OpenXR'
 Set-SvcStart 'CscService' 'disabled' 'offline files'
 Set-SvcStart 'TroubleshootingSvc' 'disabled' 'recommended troubleshooting'
 
+if ($DisableBrowserUpdaters) {
+    Log '-- Browser / Java updaters (requested) --'
+    Set-SvcStart 'edgeupdate' 'disabled' 'edge updater'
+    Set-SvcStart 'edgeupdatem' 'disabled' 'edge updater'
+    Set-SvcStart 'MicrosoftEdgeElevationService' 'disabled' 'edge elevation'
+    Set-SvcStart 'gupdate' 'disabled' 'chrome updater'
+    Set-SvcStart 'gupdatem' 'disabled' 'chrome updater'
+    Set-SvcStart 'GoogleChromeElevationService' 'disabled' 'chrome elevation'
+    Set-SvcStart 'GoogleUpdater*' 'disabled' 'google updater'
+    Set-SvcStart 'JavaQuickStarterService' 'disabled' 'java quick starter'
+    $upCount = 0
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'EdgeUpdate|GoogleUpdate|GoogleUpdater|Java' })) {
+        $full = $t.TaskPath + $t.TaskName
+        try {
+            if ($t.State -ne 'Disabled') {
+                if ($DryRun) {
+                    Log ('  [DRY] task off: {0}' -f $t.TaskName) 'DarkGray'
+                } else {
+                    Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
+                    if (-not $tasksDisabledList.Contains($full)) { $tasksDisabledList.Add($full) }
+                    Log ('  - task off: {0}' -f $t.TaskName) 'DarkGray'
+                    $upCount++
+                }
+            }
+        } catch { }
+    }
+    # Section 4 already wrote tasks-backup.json, so merge these additions now
+    if (-not $DryRun -and $tasksDisabledList.Count -gt 0) {
+        $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
+    }
+    Log ('  {0} updater scheduled tasks disabled' -f $upCount)
+}
+
 Log ('-- {0} service settings applied --' -f $script:Changed) 'Cyan'
 
 # ================================================================ 7. NETWORK
@@ -1533,8 +1718,6 @@ if ($DryRun) {
     Net 'netsh int tcp set global rss=enabled'
     Net 'netsh int tcp set global ecncapability=disabled'
     Net 'netsh int tcp set global timestamps=disabled'
-    Net 'netsh int tcp set global netdma=disabled'
-    Net 'netsh int tcp set global dca=enabled'
     Net 'netsh winhttp reset proxy'
     Net 'ipconfig /flushdns'
 }
@@ -1871,6 +2054,40 @@ if (Test-Path $taskJson) {
     }
 }
 
+# 5b. Defender task priorities: restore the values saved before tuning
+$defTaskBak = Join-Path $root 'backup\defender-tasks-backup.json'
+if (Test-Path $defTaskBak) {
+    try {
+        foreach ($d in @(Get-Content $defTaskBak -Raw | ConvertFrom-Json)) {
+            try {
+                $dt = Get-ScheduledTask -TaskPath $d.Path -TaskName $d.Name -ErrorAction Stop
+                $st = $dt.Settings
+                $st.Priority = [int]$d.Priority
+                Set-ScheduledTask -TaskPath $d.Path -TaskName $d.Name -Settings $st -ErrorAction Stop | Out-Null
+                RLog ("  restored task priority: {0} -> {1}" -f $d.Name, $d.Priority) 'Green'
+            } catch { }
+        }
+    } catch {
+        RLog ("  Defender task priority restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
+# 5c. Startup Run entries removed by -DisableBrowserUpdaters
+$runBak = Join-Path $root 'backup\run-entries-backup.json'
+if (Test-Path $runBak) {
+    try {
+        foreach ($e in @(Get-Content $runBak -Raw | ConvertFrom-Json)) {
+            try {
+                if (-not (Test-Path $e.Key)) { New-Item -Path $e.Key -Force | Out-Null }
+                New-ItemProperty -Path $e.Key -Name $e.Name -Value $e.Value -PropertyType ([string]$e.Type) -Force -ErrorAction Stop | Out-Null
+                RLog ("  restored startup entry: {0}" -f $e.Name) 'Green'
+            } catch { }
+        }
+    } catch {
+        RLog ("  startup entry restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
 # 6. DNS: restore original resolver list
 $dnsBak = Join-Path $root 'backup\dns-backup.json'
 if (Test-Path $dnsBak) {
@@ -1890,7 +2107,6 @@ if (Test-Path $dnsBak) {
 
 # 7. Undo search UI disable: tasks, renamed executable, owner
 & schtasks.exe /Delete /TN 'SearchHost-Kill' /F 2>&1 | Out-Null
-& schtasks.exe /Delete /TN 'SearchHost-Trim' /F 2>&1 | Out-Null
 $marker = Join-Path $root 'backup\searchui-disabled.json'
 if (Test-Path $marker) {
     try {

@@ -16,6 +16,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify embedded Revert matches Revert.ps1
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          src = open('Win11-Gaming-Setup.ps1', encoding='utf-8-sig').read()
+          m = re.search(r"\$revert = @'\r?\n(.*)\r?\n'@\r?\n\$revertTargets", src, re.S)
+          assert m, 'embedded Revert heredoc not found'
+          embedded = m.group(1).replace('\r\n', '\n').strip()
+          standalone = open('Revert.ps1', encoding='utf-8-sig').read().replace('\r\n', '\n').strip()
+          if embedded != standalone:
+              print('DRIFT: embedded Revert differs from Revert.ps1')
+              sys.exit(1)
+          print('Revert copies match.')
+          EOF
+
       - name: Create release zip archive
         run: |
           TAG_NAME="${{ github.event.release.tag_name }}"

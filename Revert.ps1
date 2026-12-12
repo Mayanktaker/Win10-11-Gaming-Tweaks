@@ -126,6 +126,40 @@ if (Test-Path $taskJson) {
     }
 }
 
+# 5b. Defender task priorities: restore the values saved before tuning
+$defTaskBak = Join-Path $root 'backup\defender-tasks-backup.json'
+if (Test-Path $defTaskBak) {
+    try {
+        foreach ($d in @(Get-Content $defTaskBak -Raw | ConvertFrom-Json)) {
+            try {
+                $dt = Get-ScheduledTask -TaskPath $d.Path -TaskName $d.Name -ErrorAction Stop
+                $st = $dt.Settings
+                $st.Priority = [int]$d.Priority
+                Set-ScheduledTask -TaskPath $d.Path -TaskName $d.Name -Settings $st -ErrorAction Stop | Out-Null
+                RLog ("  restored task priority: {0} -> {1}" -f $d.Name, $d.Priority) 'Green'
+            } catch { }
+        }
+    } catch {
+        RLog ("  Defender task priority restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
+# 5c. Startup Run entries removed by -DisableBrowserUpdaters
+$runBak = Join-Path $root 'backup\run-entries-backup.json'
+if (Test-Path $runBak) {
+    try {
+        foreach ($e in @(Get-Content $runBak -Raw | ConvertFrom-Json)) {
+            try {
+                if (-not (Test-Path $e.Key)) { New-Item -Path $e.Key -Force | Out-Null }
+                New-ItemProperty -Path $e.Key -Name $e.Name -Value $e.Value -PropertyType ([string]$e.Type) -Force -ErrorAction Stop | Out-Null
+                RLog ("  restored startup entry: {0}" -f $e.Name) 'Green'
+            } catch { }
+        }
+    } catch {
+        RLog ("  startup entry restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
 # 6. DNS: restore original resolver list
 $dnsBak = Join-Path $root 'backup\dns-backup.json'
 if (Test-Path $dnsBak) {
@@ -145,7 +179,6 @@ if (Test-Path $dnsBak) {
 
 # 7. Undo search UI disable: tasks, renamed executable, owner
 & schtasks.exe /Delete /TN 'SearchHost-Kill' /F 2>&1 | Out-Null
-& schtasks.exe /Delete /TN 'SearchHost-Trim' /F 2>&1 | Out-Null
 $marker = Join-Path $root 'backup\searchui-disabled.json'
 if (Test-Path $marker) {
     try {

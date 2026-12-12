@@ -71,6 +71,7 @@ this step PowerShell may refuse to run the script.
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -NoPause
 
       # System audit: non-destructive check to verify tweaks and detect Windows Update drift
+      # Exits with the number of drifted checks (0 = fully optimized).
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -Audit
 
 --------------------------------------------------------------------------------
@@ -140,8 +141,8 @@ this step PowerShell may refuse to run the script.
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Revert.ps1
 
   Restores service start types and imports every backed-up registry key.
-  It also restores SearchHost.exe (name + owner) and deletes both search
-  cleanup tasks.
+  It also restores SearchHost.exe (name + owner) and deletes the search
+  cleanup task.
   Store apps that were removed must be reinstalled from the Microsoft Store.
 
   Backups live in  C:\ProgramData\Win11GamingSetup\backup
@@ -162,6 +163,10 @@ this step PowerShell may refuse to run the script.
   -KeepCopilot              keep Copilot and standalone Copilot app
   -KeepNotifications        keep the WpnService push notifications service
   -EnableHAGS               enable Hardware-Accelerated GPU Scheduling (modern GPUs)
+  -DisableBrowserUpdaters   also disable Edge/Chrome/Java updater services,
+                            tasks, auto-start entries and Java auto-update
+  -SkipTimeTune             skip time zone / clock format / time-server changes
+  -KeepTransparency         keep window transparency effects (off by default)
   -DryRun                   preview changes without modifying system
   -NoLAN                    force LAN discovery services off (offline gaming PC)
   -KeepSMB1                 keep SMB1 (very old NAS / Windows XP devices)

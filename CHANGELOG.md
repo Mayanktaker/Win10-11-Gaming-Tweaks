@@ -2,6 +2,25 @@
 
 # Changelog
 
+## [1.10.0]
+
+### What's new
+- Date / time tuning: time zone set to India Standard Time (UTC +5:30), 12-hour clock with AM/PM and `dd-MM-yyyy` date format, Windows Time pointed at Google Public NTP (`time.google.com`). Opt out with `-SkipTimeTune`.
+- New opt-in `-DisableBrowserUpdaters`: disables Edge / Chrome / Java updater services, scheduled tasks, auto-start entries and Java auto-update (browsers then only update when opened). Run entries and task priorities are backed up and restored by Revert.
+- Defender scheduled tasks are now lowered to idle priority (with first-run backup + revert), complementing the existing 10% scan CPU cap.
+- Kept-search PCs (`-KeepWindowsSearch`) now get Idle CPU/IO priority on the indexer processes via IFEO.
+- Chrome background mode is now disabled by policy (closes fully on exit), same as Edge.
+- Disk cleanup also clears the Windows `Caches` folder, NVIDIA `NV_Cache` and LocalService `FontCache*.dat` files.
+- Transparency is now explicitly default-off on Windows 10 and 11 (up to 26H2+); add `-KeepTransparency` to keep it.
+- `-Audit` now exits with the drifted-check count (0 = fully optimized), so `CHECK-SETUP.cmd` reports it and scripts can test it.
+
+### Removed / trimmed
+- Dead `SearchHost-Trim` task references removed from the setup and Revert (only `SearchHost-Kill` ever existed).
+- Unused `$IsWin10` variable and the legacy `netdma` / `dca` netsh flags removed.
+- Release workflow now fails if the embedded Revert script drifts from `Revert.ps1`.
+
+---
+
 ## [1.9.0]
 
 ### What's new
