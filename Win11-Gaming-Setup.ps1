@@ -40,6 +40,10 @@
 .PARAMETER SkipRestorePoint
     Do not create a System Restore point.
 
+.PARAMETER KeepOldRestorePoints
+    Keep existing restore points (by default old ones are purged, the
+    newest is kept, then a fresh point is created).
+
 .PARAMETER KeepPrintSpooler
     Keep the Print Spooler running (use this if you print from this PC).
 
@@ -146,7 +150,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.3
+    Version: 1.10.4
 #>
 
 [CmdletBinding()]
@@ -155,6 +159,7 @@ param(
     [switch]$Audit,
     [switch]$SkipCleanup,
     [switch]$SkipRestorePoint,
+    [switch]$KeepOldRestorePoints,
     [switch]$KeepPrintSpooler,
     [switch]$KeepWindowsSearch,
     [switch]$DisableSysMain,
@@ -187,7 +192,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.3'
+$ScriptVersion = '1.10.4'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -465,6 +470,27 @@ Section 'System Restore point'
 if ($DryRun) {
     Log '  Skipped (dry-run: no restore point).'
 } elseif (-not $SkipRestorePoint) {
+    # Purge old restore points first (keep the newest), then create a fresh one
+    if ($KeepOldRestorePoints) {
+        Log '  Old restore points kept (-KeepOldRestorePoints).'
+    } else {
+        try {
+            $vol = Get-CimInstance Win32_Volume -Filter ("DriveLetter = '{0}'" -f $env:SystemDrive) -ErrorAction Stop
+            $shadows = @(Get-CimInstance Win32_ShadowCopy -ErrorAction Stop |
+                Where-Object { $_.VolumeName -eq $vol.DeviceID } | Sort-Object InstallDate)
+            if ($shadows.Count -gt 1) {
+                $purged = 0
+                foreach ($sh in $shadows[0..($shadows.Count - 2)]) {
+                    try { Remove-CimInstance -InputObject $sh -ErrorAction Stop; $purged++ } catch { }
+                }
+                Log ('  Old restore points purged: {0} (newest kept)' -f $purged) 'DarkGray'
+            } else {
+                Log '  No old restore points to purge'
+            }
+        } catch {
+            Log '  Restore-point purge skipped (VSS unavailable)' 'DarkYellow'
+        }
+    }
     try {
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
         Checkpoint-Computer -Description 'Before Win11 Gaming Setup' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
@@ -591,6 +617,13 @@ if ($DisableMouseAcceleration) {
     Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' '0' 'String'
     Log '  Mouse acceleration disabled'
 }
+
+# Faster logon + shutdown: no startup-app delay, hung apps/shutdown timeouts shortened
+Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize' 'StartupDelayInMSec' 0
+Set-Reg 'HKCU:\Control Panel\Desktop' 'AutoEndTasks' '1' 'String'
+Set-Reg 'HKCU:\Control Panel\Desktop' 'HungAppTimeout' '1000' 'String'
+Set-Reg 'HKCU:\Control Panel\Desktop' 'WaitToKillAppTimeout' '2000' 'String'
+Log '  Startup delay off, hung-app/shutdown timeouts shortened'
 
 # ================================================================ 1b. DATE / TIME (IST)
 Section 'Date / time (India Standard Time)'
@@ -890,6 +923,50 @@ if (-not $KeepBrowserUpdaters) {
     Log '  Updater services/tasks pruned in step 6 (services backed up, tasks re-enabled on revert)'
 } else {
     Log '  Browser/Java updaters kept (-KeepBrowserUpdaters)' 'DarkGray'
+}
+
+# Orphaned machine startup entries: target EXE missing from a fixed drive.
+# HKCU is skipped (portable/USB apps go missing when unplugged); network and
+# removable drives fail closed. Everything removed is backed up for Revert.
+if (-not $runBakFile) { $runBakFile = Join-Path $BakDir 'run-entries-backup.json' }
+if ($null -eq $runBak) { $runBak = [System.Collections.Generic.List[object]]::new() }
+if (($runBak.Count -eq 0) -and (Test-Path $runBakFile)) {
+    try { foreach ($e in @(Get-Content $runBakFile -Raw | ConvertFrom-Json)) { $runBak.Add($e) } } catch { }
+}
+$fixedDrives = @()
+try { $fixedDrives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' -ErrorAction Stop | Select-Object -ExpandProperty DeviceID) } catch { }
+if ($fixedDrives.Count -eq 0) {
+    Log '  Orphaned startup scan skipped (drive list unavailable)' 'DarkYellow'
+} else {
+    $orphCount = 0
+    foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')) {
+        if (-not (Test-Path -LiteralPath $k)) { continue }
+        $props = Get-ItemProperty -Path $k -ErrorAction SilentlyContinue
+        foreach ($p in @($props.PSObject.Properties)) {
+            if ($p.Name -like 'PS*') { continue }
+            $target = [string]$p.Value
+            if ($target -match '^"([^"]+)"') { $target = $Matches[1] }
+            else { $target = ($target -split '\s+')[0] }
+            try { $target = [System.Environment]::ExpandEnvironmentVariables($target) } catch { }
+            if ($target -notmatch '^[a-zA-Z]:\\') { continue }
+            if ($fixedDrives -notcontains $target.Substring(0, 2).ToUpper()) { continue }
+            if (Test-Path -LiteralPath $target) { continue }
+            if ($DryRun) {
+                Log ('  [DRY] orphaned startup entry: {0}' -f $p.Name) 'DarkGray'
+                continue
+            }
+            $kind = 'String'
+            try { $kind = [string](Get-Item -LiteralPath $k -ErrorAction Stop).GetValueKind($p.Name) } catch { }
+            $runBak.Add([PSCustomObject]@{ Key = $k; Name = $p.Name; Value = [string]$p.Value; Type = $kind })
+            Remove-ItemProperty -Path $k -Name $p.Name -Force -ErrorAction SilentlyContinue
+            Log ('  - orphaned startup entry removed: {0}' -f $p.Name) 'DarkGray'
+            $orphCount++
+        }
+    }
+    if (-not $DryRun -and $runBak.Count -gt 0) {
+        $runBak | ConvertTo-Json | Set-Content -Path $runBakFile -Encoding UTF8
+    }
+    Log ('  {0} orphaned machine startup entries removed (backed up, restored on revert)' -f $orphCount) 'DarkGray'
 }
 
 # --- Start menu search: local results only, no Bing / web engine ---

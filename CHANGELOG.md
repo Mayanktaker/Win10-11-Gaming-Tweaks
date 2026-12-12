@@ -2,6 +2,16 @@
 
 # Changelog
 
+## [1.10.4]
+
+### What's new
+- Restore points: old ones are purged by default (newest kept), then a fresh point is created. Opt out with `-KeepOldRestorePoints`.
+- Startup/shutdown tuning: no startup-app delay (`StartupDelayInMSec`), faster hung-app and shutdown timeouts.
+- Orphaned machine startup entries (target EXE gone from a fixed drive) are removed, backed up and restored on revert. HKCU, network and removable drives are skipped.
+- No registry "compactor" or "corruption scanner": those are unsafe by design. The script only removes entries it can prove are orphaned.
+
+---
+
 ## [1.10.3]
 
 ### What's new

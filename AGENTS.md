@@ -3,7 +3,7 @@
 # AGENTS.md — Operating Map
 
 ## Environment
-- **Project:** Win10-11-Gaming-Tweaks (v1.10.3)
+- **Project:** Win10-11-Gaming-Tweaks (v1.10.4)
 - **Target OS:** Windows 11 (21H2 through 26H2+ / build 27000+), Windows 10 (Home, Pro, Enterprise 22H2 build 19045, incl. LTSC 2019/2021/2024 / IoT LTSC)
 - **Runtime:** PowerShell 5.1+ / PowerShell Core 7+
 - **Privilege Requirement:** Elevated (Administrator / UAC self-elevating)
@@ -23,6 +23,7 @@
 - **Non-destructive debloat:** Never disable core Windows, LAN discovery, security stack (Defender real-time, Firewall, SmartScreen), or Windows Update.
 - **Hardware-adaptive:** Only disable WiFi, Bluetooth, camera, or biometric services if respective hardware devices are absent.
 - **LAN-aware:** Retain SSDP, UPnP, and Function Discovery when on Private/Domain networks or when local shares exist.
+- **Flag philosophy:** aggressive performance defaults; every invasive default has a `-Keep*` opt-out; removed flags stay as deprecated no-ops.
 - **Single Source of Truth:** Changes must be mirrored in `Win11-Gaming-Setup.ps1` (inline revert generator) and `Revert.ps1`.
 
 ## Key Commands

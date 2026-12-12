@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.3-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.4-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -38,17 +38,17 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 
 | Area | Change |
 |---|---|
-| UI | Faster menus, no animations or transparency, classic right-click menu by default |
+| UI | Faster menus, no animations or transparency, classic menu, no startup-app delay, fast shutdown |
 | Power | High/Ultimate Performance plan, never sleeps, CPU min 100%, PCIe ASPM off, monitor off after 1 hour (tunable) |
 | Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS only with `-EnableHAGS` |
-| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters` |
+| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
 | Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on** |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, logs — frees GBs |
 | Services | ~60 slimmed, but core Windows, LAN, security, audio, GPU and Xbox services are protected; WiFi/Bluetooth/camera/scanner services only touched if the hardware is missing |
 | Network | RSS on, Nagle off, NIC power-saving off, SMB1 off, fastest public DNS (IP never changed) |
 | Time | Time zone → IST (UTC +5:30), 12-hour AM/PM clock, sync via Google NTP |
-| Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted before any change |
+| Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted; old restore points purged (newest kept), fresh point created |
 
 It never disables Defender, Firewall, SmartScreen or Windows Update, and never touches personal files.
 
@@ -66,6 +66,8 @@ It never disables Defender, Firewall, SmartScreen or Windows Update, and never t
 | Want browser auto-updates | `-KeepBrowserUpdaters` |
 | Prefer the Win11 right-click menu | `-KeepWin11Menu` |
 | Are on a company network or outside India | `-SkipDns -SkipTimeTune` |
+| Are low on disk space | Defaults already purge old restore points before making a fresh one |
+| Want to keep every old restore point | `-KeepOldRestorePoints` |
 | Like transparent windows | `-KeepTransparency` |
 | Want the screen to never turn off | `-MonitorOffMinutes 0` |
 | Are on a laptop that should sleep | `-SleepMinutes 30` |

@@ -178,6 +178,8 @@ this step PowerShell may refuse to run the script.
   -SkipDebloat              do not remove Store apps
   -SkipCleanup              skip disk cleanup + Windows Update cache reset
   -SkipRestorePoint         do not create a System Restore point
+  -KeepOldRestorePoints     keep existing restore points (old ones are purged
+                            by default, newest kept, then a fresh point made)
   -EmptyRecycleBin          empty the Recycle Bin
   -DisableMouseAcceleration mouse acceleration off (FPS aiming)
   -DisableSysMain           force-disable SysMain (auto-off on SSD, kept on HDD)
