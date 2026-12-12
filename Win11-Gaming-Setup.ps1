@@ -109,7 +109,12 @@
     (Revert does not uninstall browsers - use Settings > Apps.)
 
 .PARAMETER EnableHAGS
-    Enable Hardware-Accelerated GPU Scheduling (improves latency on modern GPUs).
+    Deprecated no-op: HAGS is enabled by default since v1.10.7.
+    Accepted so old commands keep working; pass -DisableHAGS to skip it.
+
+.PARAMETER DisableHAGS
+    Keep Hardware-Accelerated GPU Scheduling off (it is enabled by default
+    since v1.10.7 - lower latency on modern GPUs, ignored otherwise).
 
 .PARAMETER DryRun
     Log what would change without making any changes. Useful for preview.
@@ -165,7 +170,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.6
+    Version: 1.10.7
 #>
 
 [CmdletBinding()]
@@ -195,6 +200,7 @@ param(
     [switch]$KeepNotifications,
     [ValidateSet('Brave','Chrome','Firefox','Zen','None')][string]$Browser = 'Brave',
     [switch]$EnableHAGS,
+    [switch]$DisableHAGS,
     [switch]$DryRun,
     [switch]$SkipDns,
     [switch]$AutoDns,
@@ -210,7 +216,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.6'
+$ScriptVersion = '1.10.7'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -358,6 +364,7 @@ if ($KeepSearchUI) { Log '  Search UI will be kept (-KeepSearchUI)' 'DarkGray' }
 if ($DisableSearchUI) { Log '  Note: -DisableSearchUI is deprecated (removal is the default now)' 'DarkGray' }
 if ($ClassicContextMenu) { Log '  Note: -ClassicContextMenu is deprecated (classic menu is the default now)' 'DarkGray' }
 if ($EmptyRecycleBin) { Log '  Note: -EmptyRecycleBin is deprecated (bin is emptied by default now)' 'DarkGray' }
+if ($EnableHAGS) { Log '  Note: -EnableHAGS is deprecated (HAGS is enabled by default now)' 'DarkGray' }
 if ($DisableBrowserUpdaters) { Log '  Note: -DisableBrowserUpdaters is deprecated (pruning is the default now)' 'DarkGray' }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -372,8 +379,28 @@ Log ('RAM: {0:N1} GB' -f ($cs.TotalPhysicalMemory / 1GB)) 'DarkGray'
 $winBuild = [int]$os.BuildNumber
 $IsWin11  = $winBuild -ge 22000
 $IsLTSC   = ($os.Caption -match 'LTSC|EnterpriseS|IoT') -or ($os.OperatingSystemSKU -in 125,126,129)
-$IsWin11_24H2Plus = $winBuild -ge 26100
-Log ('Family: {0} ({1})' -f $(if ($IsWin11) { if ($IsWin11_24H2Plus) { 'Windows 11 (24H2 - 26H2+)' } else { 'Windows 11' } } else { 'Windows 10 (22H2 / legacy)' }), $(if ($IsLTSC) { 'LTSC / Enterprise' } else { 'Consumer / Standard' })) 'DarkGray'
+function Get-WinVerName {
+    param([int]$Build, [string]$Caption)
+    if ($Caption -match 'Server') { return ('Windows Server (build {0})' -f $Build) }
+    if ($Build -ge 27000) { return 'Windows 11 26H2+' }
+    if ($Build -ge 26200) { return 'Windows 11 25H2' }
+    if ($Build -ge 26100) { return 'Windows 11 24H2' }
+    if ($Build -ge 22631) { return 'Windows 11 23H2' }
+    if ($Build -ge 22621) { return 'Windows 11 22H2' }
+    if ($Build -ge 22000) { return 'Windows 11 21H2' }
+    if ($Build -ge 19045) { return 'Windows 10 22H2' }
+    if ($Build -ge 19044) { return 'Windows 10 21H2' }
+    if ($Build -ge 19043) { return 'Windows 10 21H1' }
+    if ($Build -ge 19042) { return 'Windows 10 20H2' }
+    if ($Build -ge 19041) { return 'Windows 10 2004' }
+    if ($Build -ge 18363) { return 'Windows 10 1909' }
+    if ($Build -ge 18362) { return 'Windows 10 1903' }
+    if ($Build -ge 17763) { return 'Windows 10 1809' }
+    if ($Build -ge 10240) { return 'Windows 10 (early build)' }
+    return ('Windows (build {0})' -f $Build)
+}
+$verName = Get-WinVerName -Build $winBuild -Caption $os.Caption
+Log ('Family: {0} ({1})' -f $verName, $(if ($IsLTSC) { 'LTSC / Enterprise' } else { 'Consumer / Standard' })) 'DarkGray'
 if ($IsLTSC) { Log 'Edition: LTSC / IoT - consumer bloat is mostly missing, focusing on services and telemetry' 'DarkGray' }
 else { Log 'Edition: Consumer / Standard - applying comprehensive debloat and background app pruning' 'DarkGray' }
 
@@ -873,12 +900,13 @@ Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Ndu' 'Start' 4
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting' 'Disabled' 1
 Log '  MMCSS Games profile (responsiveness 0), priority 38, GameDVR off, NDU fixed, WER off'
 
-# Hardware-Accelerated GPU Scheduling (opt-in, modern GPUs only)
-if ($EnableHAGS) {
-    Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2
-    Log '  Hardware-Accelerated GPU Scheduling enabled (-EnableHAGS)'
+# Hardware-Accelerated GPU Scheduling is ON by default (modern GPUs only;
+# ignored on hardware that cannot use it - pass -DisableHAGS to skip it)
+if ($DisableHAGS) {
+    Log '  HAGS kept off (-DisableHAGS)' 'DarkGray'
 } else {
-    Log '  HAGS not changed (use -EnableHAGS to enable)' 'DarkGray'
+    Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2
+    Log '  Hardware-Accelerated GPU Scheduling enabled (default; pass -DisableHAGS to skip)'
 }
 
 # ================================================================ 4. BACKGROUND JUNK

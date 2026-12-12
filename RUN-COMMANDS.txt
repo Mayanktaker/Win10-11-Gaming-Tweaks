@@ -166,7 +166,8 @@ this step PowerShell may refuse to run the script.
   -KeepNotifications        keep the WpnService push notifications service
   -Browser <name>           Brave (default), Chrome, Firefox, Zen or None -
                             browser is installed/updated silently
-  -EnableHAGS               enable Hardware-Accelerated GPU Scheduling (modern GPUs)
+  -EnableHAGS               deprecated no-op, HAGS is enabled by default now
+  -DisableHAGS              keep Hardware-Accelerated GPU Scheduling off
   -DisableBrowserUpdaters   deprecated no-op, see -KeepBrowserUpdaters above
   -SkipTimeTune             skip time zone / clock format / time-server changes
   -KeepTransparency         keep window transparency effects (off by default)

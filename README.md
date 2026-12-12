@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.6-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.7-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -40,7 +40,7 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 |---|---|
 | UI | Faster menus, no animations or transparency, classic menu, no startup-app delay, fast shutdown |
 | Power | High/Ultimate Performance plan, never sleeps, CPU min 100%, PCIe ASPM off, monitor off after 1 hour (tunable) |
-| Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS only with `-EnableHAGS` |
+| Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS on by default (`-DisableHAGS` to skip) |
 | Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
 | Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on** |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |

@@ -2,6 +2,16 @@
 
 # Changelog
 
+## [1.10.7]
+
+### What's new
+- HAGS (Hardware-Accelerated GPU Scheduling) is now enabled by default; `-DisableHAGS` opts out, `-EnableHAGS` is a deprecated no-op.
+
+### Bug fixes
+- Family line now names the exact Windows release from the build number (21H2/22H2/23H2/24H2/25H2/26H2+, 2004-22H2, 1809, Server). Previously every Windows 10 was mislabeled 22H2 and every 24H2+ lumped together — e.g. build 19044 (21H2) showed as 22H2.
+
+---
+
 ## [1.10.6]
 
 ### What's new
