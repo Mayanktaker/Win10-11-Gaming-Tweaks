@@ -28,7 +28,7 @@ contains Win11-Gaming-Setup.ps1, with an administrator account.
   Option B
     Press Win+R, type  powershell  and press Enter, then run (edit the path):
 
-      cd "$env:USERPROFILE\Downloads\Win11-Gaming-Setup"
+      cd "$env:USERPROFILE\Downloads\Win10-11-Gaming-Tweaks"
 
   Check that you are in the right place - this must list the script:
 

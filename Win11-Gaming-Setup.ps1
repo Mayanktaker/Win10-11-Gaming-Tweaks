@@ -170,13 +170,13 @@
     powershell -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepPrintSpooler -EmptyRecycleBin
+    powershell -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepPrintSpooler -KeepWindowsUpdate
 
 .NOTES
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.8
+    Version: 1.10.9
 #>
 
 [CmdletBinding()]
@@ -223,7 +223,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.8'
+$ScriptVersion = '1.10.9'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {

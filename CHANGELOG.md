@@ -2,6 +2,13 @@
 
 # Changelog
 
+## [1.10.9]
+
+### Cleanup
+- Help example no longer demos the deprecated `-EmptyRecycleBin`; docs use the new repo folder name throughout.
+
+---
+
 ## [1.10.8]
 
 ### What's new
