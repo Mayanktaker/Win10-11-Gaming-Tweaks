@@ -2,6 +2,22 @@
 
 # Changelog
 
+## [1.10.3]
+
+### What's new
+- Fast-by-default: browser/Java updater pruning, search-UI removal and the classic right-click menu are now defaults. New opt-outs: `-KeepBrowserUpdaters`, `-KeepSearchUI` (now a real flag), `-KeepWin11Menu`. Old `-DisableBrowserUpdaters` / `-DisableSearchUI` / `-ClassicContextMenu` still run as deprecated no-ops.
+- Deliberately NOT flipped: `-EmptyRecycleBin` (deletes user files), `-DeepComponentCleanup` (irreversible ResetBase), `-EnableHAGS` (GPU-dependent), `-DisableMouseAcceleration` (changes aiming feel) stay opt-in.
+
+---
+
+## [1.10.2]
+
+### What's new
+- Power defaults: PC never sleeps, monitor turns off after 1 hour (was 10 minutes). Both are tunable: `-MonitorOffMinutes` (default 60, 0 = never) and `-SleepMinutes` (default 0 = never).
+- Self-elevation now forwards value parameters too, so the new minute flags survive the UAC relaunch.
+
+---
+
 ## [1.10.1]
 
 ### What's new

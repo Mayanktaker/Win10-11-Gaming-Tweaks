@@ -111,20 +111,21 @@ this step PowerShell may refuse to run the script.
   network profile is Private, then try  \\<ip-address>  directly to confirm
   file sharing itself works.
 
-  Check the search UI state (with -DisableSearchUI it should be gone;
-  by default SearchHost runs untouched):
+  Check the search UI state (removed by default; with -KeepSearchUI
+  SearchHost runs untouched):
 
       Get-Process SearchHost,msedgewebview2 -ErrorAction SilentlyContinue
       Test-Path 'C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe.disabled'
       Get-Content 'C:\ProgramData\Win11GamingSetup\backup\searchui-disabled.json'
 
-  By default (v1.8.0+) the taskbar search UI is kept completely untouched.
-  Since v1.8.1 the script also never forces a search icon: your taskbar search
-  style (SearchboxTaskbarMode) is left exactly as you set it. Only with
-  -DisableSearchUI the taskbar search entry is hidden, SearchHost.exe
-  is renamed to .disabled and a logon task kills any copy Windows restores.
-  Start menu and app launching keep working either way. Running the script
-  again without the flag automatically restores a removed search UI.
+  Since v1.10.3 the search UI is removed by default; pass -KeepSearchUI
+  to keep it. Running with -KeepSearchUI also restores a removed UI.
+  Since v1.8.1 the script never forces a search icon: your taskbar search
+  style (SearchboxTaskbarMode) is left exactly as you set it. By default
+  the taskbar search entry is hidden, SearchHost.exe is renamed
+  to .disabled and a logon task kills any copy Windows restores.
+  Start menu and app launching keep working either way. Running with
+  -KeepSearchUI restores a removed search UI.
 
   Check Defender is still protecting you (real-time should be True):
 
@@ -155,18 +156,20 @@ this step PowerShell may refuse to run the script.
   -KeepPrintSpooler         keep printing enabled
   -KeepWindowsSearch        keep the search indexer (WSearch)
   -KeepDefenderDailyScan    keep a daily Defender scan at 03:00
-  -DisableSearchUI          fully remove the search UI (default since v1.8.0:
-                            search is kept untouched)
-  -ClassicContextMenu       classic right-click menu on Windows 11 (default:
-                            Windows 11 menu kept)
-  -KeepSearchUI             deprecated no-op (search is kept by default now)
+  -DisableSearchUI          deprecated no-op, see -KeepSearchUI below
+  -ClassicContextMenu       deprecated no-op, see -KeepWin11Menu below
+  -KeepSearchUI             keep the taskbar search UI (removed by default)
+  -KeepBrowserUpdaters      keep Edge/Chrome/Java updater services, tasks,
+                            auto-start entries and Java auto-update
+  -KeepWin11Menu            keep the modern Win11 right-click menu
   -KeepCopilot              keep Copilot and standalone Copilot app
   -KeepNotifications        keep the WpnService push notifications service
   -EnableHAGS               enable Hardware-Accelerated GPU Scheduling (modern GPUs)
-  -DisableBrowserUpdaters   also disable Edge/Chrome/Java updater services,
-                            tasks, auto-start entries and Java auto-update
+  -DisableBrowserUpdaters   deprecated no-op, see -KeepBrowserUpdaters above
   -SkipTimeTune             skip time zone / clock format / time-server changes
   -KeepTransparency         keep window transparency effects (off by default)
+  -MonitorOffMinutes <n>    minutes before monitor turns off (default 60, 0 = never)
+  -SleepMinutes <n>         minutes before PC sleeps (default 0 = never)
   -DryRun                   preview changes without modifying system
   -NoLAN                    force LAN discovery services off (offline gaming PC)
   -KeepSMB1                 keep SMB1 (very old NAS / Windows XP devices)

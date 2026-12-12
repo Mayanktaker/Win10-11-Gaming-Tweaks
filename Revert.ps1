@@ -144,7 +144,7 @@ if (Test-Path $defTaskBak) {
     }
 }
 
-# 5c. Startup Run entries removed by -DisableBrowserUpdaters
+# 5c. Startup Run entries pruned by default (-KeepBrowserUpdaters keeps them)
 $runBak = Join-Path $root 'backup\run-entries-backup.json'
 if (Test-Path $runBak) {
     try {

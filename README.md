@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.1-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.10.3-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -38,10 +38,10 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 
 | Area | Change |
 |---|---|
-| UI | Faster menus, no animations or transparency, classic right-click menu only with `-ClassicContextMenu` |
-| Power | High/Ultimate Performance plan, no sleep/hibernate, CPU min 100%, PCIe ASPM off |
+| UI | Faster menus, no animations or transparency, classic right-click menu by default |
+| Power | High/Ultimate Performance plan, never sleeps, CPU min 100%, PCIe ASPM off, monitor off after 1 hour (tunable) |
 | Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS only with `-EnableHAGS` |
-| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off — search UI **kept** unless `-DisableSearchUI` |
+| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters` |
 | Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on** |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, logs — frees GBs |
@@ -61,10 +61,14 @@ It never disables Defender, Firewall, SmartScreen or Windows Update, and never t
 | Just want a faster gaming PC | No flags — defaults are the recommendation |
 | Print from this PC | `-KeepPrintSpooler` |
 | Search file contents a lot | `-KeepWindowsSearch` |
-| Want maximum debloat, never use taskbar search | `-DisableSearchUI` |
-| Update browsers yourself, hate background updaters | `-DisableBrowserUpdaters` |
+| Want maximum debloat | No flags — search UI removal, classic menu and updater pruning are defaults |
+| Need the taskbar search UI | `-KeepSearchUI` |
+| Want browser auto-updates | `-KeepBrowserUpdaters` |
+| Prefer the Win11 right-click menu | `-KeepWin11Menu` |
 | Are on a company network or outside India | `-SkipDns -SkipTimeTune` |
 | Like transparent windows | `-KeepTransparency` |
+| Want the screen to never turn off | `-MonitorOffMinutes 0` |
+| Are on a laptop that should sleep | `-SleepMinutes 30` |
 | Only want to check health, change nothing | `-Audit` |
 | Want to see what would happen first | `-DryRun` |
 | Print + need search + hate updaters (typical office PC) | `-KeepPrintSpooler -KeepWindowsSearch -DisableBrowserUpdaters` |

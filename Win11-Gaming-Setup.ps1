@@ -13,8 +13,8 @@
     Widgets, Copilot, Recall, Click to Do, Store apps on LTSC) is safely skipped
     with a log line instead of failing.
 
-      1.  UI / Explorer responsiveness (no animations; classic menu only
-          with -ClassicContextMenu)
+      1.  UI / Explorer responsiveness (no animations; classic menu by default,
+          -KeepWin11Menu keeps the modern menu)
       2.  Power plan + PCIe ASPM off + sleep never (gaming profile)
       3.  Gaming registry tweaks (GameDVR off, Game Mode on, MMCSS, throttling off)
       4.  Background junk off (Copilot, Widgets, Phone Link, ads, telemetry tasks)
@@ -73,21 +73,18 @@
     devices that cannot speak SMB2/3. SMB1 is otherwise disabled for security.
 
 .PARAMETER DisableSearchUI
-    Fully disable the search UI: taskbar entry hidden, SearchHost.exe renamed
-    and a logon cleanup task installed (~250 MB of RAM with its WebView2
-    renderer tree). Off by default since v1.8.0 - the search UI is left
-    completely untouched unless you pass this flag. Start menu and app
-    launching still work without it.
+    Deprecated no-op: the search UI is removed by default since v1.10.3.
+    Accepted so old commands keep working; pass -KeepSearchUI to keep it.
 
 .PARAMETER ClassicContextMenu
-    Replace the Windows 11 WinUI right-click menu with the classic full menu.
-    Off by default since v1.8.0 - the Windows 11 right-click menu is left
-    untouched unless you pass this flag.
+    Deprecated no-op: the classic menu is the default on Windows 11 since
+    v1.10.3. Accepted so old commands keep working; pass -KeepWin11Menu
+    to keep the modern menu.
 
 .PARAMETER KeepSearchUI
-    Deprecated no-op: the search UI is kept by default since v1.8.0.
-    The flag is still accepted so old commands keep working; pass
-    -DisableSearchUI if you actually want the search UI removed.
+    Keep the taskbar search UI untouched (it is removed by default since
+    v1.10.3). Running with this flag also undoes a removal this script
+    performed earlier.
 
 .PARAMETER KeepCopilot
     Do not disable Windows Copilot or the standalone Copilot app.
@@ -110,15 +107,31 @@
     Do not touch DNS servers at all (IP address is never changed either way).
 
 .PARAMETER DisableBrowserUpdaters
-    Disable Edge / Chrome / Java updater services, scheduled tasks,
-    auto-start entries and Java auto-update (opt-in; browsers then only
-    update when opened - less background activity).
+    Deprecated no-op: updaters are pruned by default since v1.10.3.
+    Accepted so old commands keep working; pass -KeepBrowserUpdaters
+    to keep Edge / Chrome / Java updater services, tasks and auto-start
+    entries.
+
+.PARAMETER KeepBrowserUpdaters
+    Keep Edge / Chrome / Java updater services, scheduled tasks,
+    auto-start entries and Java auto-update (they are pruned by default
+    since v1.10.3 - browsers then only update when opened).
+
+.PARAMETER KeepWin11Menu
+    Keep the modern Windows 11 WinUI right-click menu (the classic menu
+    is the default since v1.10.3 - faster on older CPUs).
 
 .PARAMETER SkipTimeTune
     Do not change time zone, clock format or time-sync server.
 
 .PARAMETER KeepTransparency
     Keep window transparency effects (they are off by default).
+
+.PARAMETER MonitorOffMinutes
+    Minutes of inactivity before the monitor turns off (default 60, 0 = never).
+
+.PARAMETER SleepMinutes
+    Minutes of inactivity before the PC sleeps (default 0 = never).
 
 .PARAMETER NoPause
     Do not wait for a key press at the end (used for unattended runs).
@@ -133,7 +146,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.1
+    Version: 1.10.3
 #>
 
 [CmdletBinding()]
@@ -155,6 +168,8 @@ param(
     [switch]$DisableSearchUI,
     [switch]$ClassicContextMenu,
     [switch]$KeepSearchUI,
+    [switch]$KeepBrowserUpdaters,
+    [switch]$KeepWin11Menu,
     [switch]$KeepCopilot,
     [switch]$KeepNotifications,
     [switch]$EnableHAGS,
@@ -165,12 +180,14 @@ param(
     [switch]$DisableBrowserUpdaters,
     [switch]$SkipTimeTune,
     [switch]$KeepTransparency,
+    [int]$MonitorOffMinutes = 60,
+    [int]$SleepMinutes = 0,
     [switch]$ElevatedChild
 )
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.1'
+$ScriptVersion = '1.10.3'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -180,7 +197,9 @@ if (-not $ElevatedChild) {
         $fwd = @()
         foreach ($k in $PSBoundParameters.Keys) {
             if ($k -eq 'ElevatedChild') { continue }
-            if ($PSBoundParameters[$k] -is [switch] -or $PSBoundParameters[$k] -eq $true) { $fwd += "-$k" }
+            $v = $PSBoundParameters[$k]
+            if ($v -is [switch]) { $fwd += "-$k" }
+            elseif ($null -ne $v) { $fwd += "-$k"; $fwd += "$v" }
         }
         Write-Host ''
         Write-Host ' Administrator rights are required. Please press "Yes" on the UAC prompt...' -ForegroundColor Yellow
@@ -276,7 +295,10 @@ Log ('  Log: {0}' -f $script:LogFile) 'DarkGray'
 Log ('  Logs: {0}' -f $script:LogTxtLocal) 'DarkGray'
 Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
 if ($DryRun) { Log '  *** DRY-RUN MODE: no changes will be made ***' 'Yellow' }
-if ($KeepSearchUI) { Log '  Note: -KeepSearchUI is deprecated (the search UI is kept by default now)' 'DarkGray' }
+if ($KeepSearchUI) { Log '  Search UI will be kept (-KeepSearchUI)' 'DarkGray' }
+if ($DisableSearchUI) { Log '  Note: -DisableSearchUI is deprecated (removal is the default now)' 'DarkGray' }
+if ($ClassicContextMenu) { Log '  Note: -ClassicContextMenu is deprecated (classic menu is the default now)' 'DarkGray' }
+if ($DisableBrowserUpdaters) { Log '  Note: -DisableBrowserUpdaters is deprecated (pruning is the default now)' 'DarkGray' }
 
 $os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
@@ -519,9 +541,14 @@ Log ('  {0} registry keys backed up -> {1}' -f $okBackups, $BakDir) 'Green'
 # ================================================================ 1. UI / EXPLORER
 Section 'Explorer / UI responsiveness'
 
-# Classic right-click menu is opt-in since v1.8.0 (-ClassicContextMenu).
+# Classic right-click menu is the default on Windows 11 (fast on old CPUs);
+# pass -KeepWin11Menu to keep the modern WinUI menu.
 # Windows 10 already ships the classic menu, so it is never needed there.
-if ($ClassicContextMenu -and $IsWin11) {
+if (-not $IsWin11) {
+    Log '  Windows 10 - classic right-click menu already present, skipped' 'DarkGray'
+} elseif ($KeepWin11Menu) {
+    Log '  Windows 11 right-click menu kept (-KeepWin11Menu)' 'DarkGray'
+} else {
     $clsid = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
     $clsidParent = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
     if ($DryRun) {
@@ -533,12 +560,8 @@ if ($ClassicContextMenu -and $IsWin11) {
         }
         if (-not (Test-Path $clsid)) { New-Item -Path $clsid -Force | Out-Null }
         Set-ItemProperty -Path $clsid -Name '(default)' -Value '' -ErrorAction SilentlyContinue
-        Log '  Classic right-click menu enabled (-ClassicContextMenu)'
+        Log '  Classic right-click menu enabled (default; pass -KeepWin11Menu for the Win11 menu)'
     }
-} elseif ($IsWin11) {
-    Log '  Right-click menu kept (default; pass -ClassicContextMenu to switch)' 'DarkGray'
-} else {
-    Log '  Windows 10 - classic right-click menu already present, skipped' 'DarkGray'
 }
 
 Set-Reg 'HKCU:\Control Panel\Desktop' 'MenuShowDelay' '20' 'String'
@@ -698,11 +721,15 @@ if ($DryRun) {
 if (-not $DryRun) {
     & powercfg.exe /setacvalueindex SCHEME_CURRENT 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c 100 2>&1 | Out-Null
     & powercfg.exe /setacvalueindex SCHEME_CURRENT 501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5 0 2>&1 | Out-Null
-    & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP STANDBYIDLE 0 2>&1 | Out-Null
+    if ($SleepMinutes -lt 0) { $SleepMinutes = 0 }
+    if ($MonitorOffMinutes -lt 0) { $MonitorOffMinutes = 60 }
+    & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP STANDBYIDLE ($SleepMinutes * 60) 2>&1 | Out-Null
     & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE 0 2>&1 | Out-Null
-    & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE 600 2>&1 | Out-Null
+    & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE ($MonitorOffMinutes * 60) 2>&1 | Out-Null
     & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
-    Log '  Processor min 100%, PCIe ASPM off, sleep never, monitor off after 10 min'
+    $sleepTxt = if ($SleepMinutes -eq 0) { 'never' } else { ('after {0} min' -f $SleepMinutes) }
+    $monTxt = if ($MonitorOffMinutes -eq 0) { 'never' } else { ('after {0} min' -f $MonitorOffMinutes) }
+    Log ('  Processor min 100%, PCIe ASPM off, sleep {0}, monitor off {1}' -f $sleepTxt, $monTxt)
 } else {
     Log '  [DRY] processor/ASPM/sleep index changes skipped' 'DarkGray'
 }
@@ -820,8 +847,8 @@ Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' 'HubsSidebarEnabled' 0
 Set-Reg 'HKLM:\SOFTWARE\Policies\Google\Chrome' 'BackgroundModeEnabled' 0
 Log '  Ads / suggestions / CEIP / Advertising ID / Edge boost off'
 
-# --- Browser / Java updaters (opt-in: -DisableBrowserUpdaters) ---
-if ($DisableBrowserUpdaters) {
+# --- Browser / Java updaters are pruned by default; -KeepBrowserUpdaters keeps them ---
+if (-not $KeepBrowserUpdaters) {
     # Java auto-update policy (32-bit and 64-bit)
     foreach ($j in @('HKLM:\SOFTWARE\JavaSoft\Java Update\Policy','HKLM:\SOFTWARE\WOW6432Node\JavaSoft\Java Update\Policy')) {
         Set-Reg $j 'EnableJavaUpdate' 0
@@ -862,7 +889,7 @@ if ($DisableBrowserUpdaters) {
     }
     Log '  Updater services/tasks pruned in step 6 (services backed up, tasks re-enabled on revert)'
 } else {
-    Log '  Browser/Java updaters kept (pass -DisableBrowserUpdaters to prune)' 'DarkGray'
+    Log '  Browser/Java updaters kept (-KeepBrowserUpdaters)' 'DarkGray'
 }
 
 # --- Start menu search: local results only, no Bing / web engine ---
@@ -884,17 +911,17 @@ foreach ($n in 'BingSearchEnabled','CortanaConsent','IsDeviceSearchHistoryEnable
 Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
 Log '  Start menu search: Bing/web/cloud results OFF, local search only'
 
-# --- Search UI is KEPT by default; -DisableSearchUI removes it -------------
+# --- Search UI is REMOVED by default; -KeepSearchUI keeps it ---------------
 # On Windows 11 the search UI is SearchHost.exe plus an Edge WebView2 tree
-# (~250 MB). Removal is opt-in since v1.8.0: the host is renamed (undoable),
-# a logon task removes any resident copy, and the taskbar entry is hidden.
-# Start menu / app launching still work. Without the flag we only undo any
-# removal an older script version performed.
+# (~250 MB). Removal is the default since v1.10.3: the host is renamed
+# (undoable), a logon task removes any resident copy, and the taskbar
+# entry is hidden. Start menu / app launching still work. With -KeepSearchUI
+# the UI stays untouched and any removal this script performed is undone.
 $searchMarker = Join-Path $BakDir 'searchui-disabled.json'
 $killTaskName = 'SearchHost-Kill'
 if ($DryRun) {
-    Log '  [DRY] search UI handling skipped (no task, rename or restore)' 'DarkGray'
-} elseif ($DisableSearchUI) {
+    Log '  [DRY] search UI handling skipped (pass -KeepSearchUI to keep it)' 'DarkGray'
+} elseif (-not $KeepSearchUI) {
     # 1. Hide the taskbar search entry on both Windows 10 and Windows 11
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'SearchboxTaskbarMode' 0
@@ -1001,7 +1028,7 @@ Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
             }
         }
     }
-    Log '  Search UI kept (default; pass -DisableSearchUI to remove it)' 'DarkGray'
+    Log '  Search UI kept (-KeepSearchUI)' 'DarkGray'
 }
 
 # --- Windows 10 extras (the keys are harmless on Windows 11) ---
@@ -1672,8 +1699,8 @@ Set-SvcStart 'MixedRealityOpenXRSvc' 'disabled' 'mixed reality OpenXR'
 Set-SvcStart 'CscService' 'disabled' 'offline files'
 Set-SvcStart 'TroubleshootingSvc' 'disabled' 'recommended troubleshooting'
 
-if ($DisableBrowserUpdaters) {
-    Log '-- Browser / Java updaters (requested) --'
+if (-not $KeepBrowserUpdaters) {
+    Log '-- Browser / Java updaters (pruned by default) --'
     Set-SvcStart 'edgeupdate' 'disabled' 'edge updater'
     Set-SvcStart 'edgeupdatem' 'disabled' 'edge updater'
     Set-SvcStart 'MicrosoftEdgeElevationService' 'disabled' 'edge elevation'
@@ -2078,7 +2105,7 @@ if (Test-Path $defTaskBak) {
     }
 }
 
-# 5c. Startup Run entries removed by -DisableBrowserUpdaters
+# 5c. Startup Run entries pruned by default (-KeepBrowserUpdaters keeps them)
 $runBak = Join-Path $root 'backup\run-entries-backup.json'
 if (Test-Path $runBak) {
     try {
