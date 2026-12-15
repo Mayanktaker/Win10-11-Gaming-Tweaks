@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.10.9-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.11.0-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -30,7 +30,7 @@ git clone https://github.com/Mayanktaker/Win10-11-Gaming-Tweaks.git
 | `VIEW-LOGS.cmd` | Open the latest log in Notepad |
 | `REVERT-AS-ADMIN.cmd` | Undo everything |
 
-No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt).
+No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt). Run the setup while signed in to the account you game on — per-user tweaks (menu, animations, Game Mode) apply to the account that approves the UAC prompt.
 
 ---
 
@@ -41,18 +41,18 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 | UI | Faster menus, no animations or transparency, classic menu, no startup-app delay, fast shutdown |
 | Power | High/Ultimate Performance plan, never sleeps, CPU min 100%, PCIe ASPM off, monitor off after 1 hour (tunable) |
 | Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS on by default (`-DisableHAGS` to skip) |
-| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed** unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
-| Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on** |
+| Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed on Windows 11** (Windows 10: taskbar box hidden) unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
+| Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on**; definitions refresh during each setup run |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |
 | Browser | Brave installed + updated silently (Chrome/Firefox/Zen via `-Browser`, `None` to skip) |
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, Recycle Bin (unless `-KeepRecycleBin`), logs — frees GBs |
 | Services | ~60 slimmed, but core Windows, LAN, security, audio, GPU and Xbox services are protected; WiFi/Bluetooth/camera/scanner services only touched if the hardware is missing |
 | Network | RSS on, Nagle off, NIC power-saving off, SMB1 off, Google DNS by default (`-AutoDns` probes fastest, IP never changed) |
 | Time | Time zone → IST (UTC +5:30), 12-hour AM/PM clock, sync via Google NTP |
-| Updates | Windows Update services + tasks + policies off — updates never run unless `-KeepWindowsUpdate`; check Defender definitions manually |
+| Updates | Windows Update services, all update task folders and policies off — updates never run unless `-KeepWindowsUpdate`; the one Windows-protected update service stays on and is reported |
 | Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted; old restore points purged (newest kept), fresh point created |
 
-It never disables Defender, Firewall or SmartScreen, and never touches personal files. Windows Update is OFF by default (pass `-KeepWindowsUpdate` to keep it) — re-check Defender definitions manually.
+It never disables Defender, Firewall or SmartScreen, and never touches personal files. Windows Update is OFF by default (pass `-KeepWindowsUpdate` to keep it) — Defender definitions refresh during each setup run.
 
 ---
 
@@ -80,7 +80,7 @@ It never disables Defender, Firewall or SmartScreen, and never touches personal 
 | Are on a laptop that should sleep | `-SleepMinutes 30` |
 | Only want to check health, change nothing | `-Audit` |
 | Want to see what would happen first | `-DryRun` |
-| Print + need search + hate updaters (typical office PC) | `-KeepPrintSpooler -KeepWindowsSearch -DisableBrowserUpdaters` |
+| Print + need search (typical office PC; updaters are already pruned) | `-KeepPrintSpooler -KeepWindowsSearch` |
 
 Full list with details: [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt) (flags section).
 
@@ -88,7 +88,18 @@ Full list with details: [`RUN-COMMANDS.txt`](RUN-COMMANDS.txt) (flags section).
 
 ## ↩️ Undo
 
-Double-click **`REVERT-AS-ADMIN.cmd`**. Services, registry, tasks, DNS, Defender settings, power scheme and the search UI are restored from the first-run snapshots. Removed Store apps must be reinstalled from the Microsoft Store.
+Double-click **`REVERT-AS-ADMIN.cmd`**. Services, registry (including values the setup added), tasks, DNS (DHCP or static, as it was), Defender settings, power scheme, hibernation/Fast Startup, SMB1 and the search UI are restored from the first-run snapshots. Removed Store apps must be reinstalled from the Microsoft Store.
+
+| Restored by Revert | Not restored by Revert |
+|---|---|
+| Service start types (first-run values) | Removed Store apps — reinstall from the Microsoft Store |
+| Registry keys and values the setup created or added | Browsers installed by `-Browser` — uninstall from Settings > Apps |
+| Scheduled tasks the setup disabled | `netsh` TCP global settings and the WinHTTP proxy reset |
+| DNS: DHCP or static, exactly as it was configured | Time zone, clock format and time-server setting |
+| Defender preferences and task priorities | Disk cleanup and Recycle Bin contents (deleted permanently) |
+| Power plan, hibernation and Fast Startup | Firewall rules enabled for LAN discovery / file sharing |
+| SMB1 server + client feature state | |
+| Taskbar search UI (SearchHost name + owner, taskbar style) | |
 
 ---
 
@@ -99,7 +110,8 @@ Double-click **`REVERT-AS-ADMIN.cmd`**. Services, registry, tasks, DNS, Defender
 | "Running scripts is disabled" | Use the `.cmd` launcher (it passes `-ExecutionPolicy Bypass`) |
 | Nothing changes / access denied | Run as Administrator |
 | Other PCs missing in Explorer → Network | Make sure the network profile is Private, re-run without `-NoLAN` |
-| Search UI missing | Re-run the script without `-DisableSearchUI` (it auto-restores), or use Revert |
+| Search UI missing | Re-run with `-KeepSearchUI` (it auto-restores), or use Revert |
+| Per-user tweaks missing (menu, animations, Game Mode) | The UAC prompt was approved with a different admin account — run it while signed in as the account you game on |
 | File-content search broken | Expected — `WSearch` is off; re-run with `-KeepWindowsSearch` |
 | Printing stopped | Expected — re-run with `-KeepPrintSpooler` |
 | Power page in Settings is greyed out | Normal on High/Ultimate plans — use Control Panel → Power Options (`powercfg.cpl`) |

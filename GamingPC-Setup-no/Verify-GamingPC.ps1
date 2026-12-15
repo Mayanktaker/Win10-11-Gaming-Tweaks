@@ -6,7 +6,9 @@
     Log: C:\GamingPC-Verify.log
 #>
 [CmdletBinding()]
-param()
+param(
+    [switch]$AllowOpenShare
+)
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
@@ -60,11 +62,21 @@ Check 'Network profile is Private' { $profiles.Count -ge 1 -and @($profiles | Wh
 $svc = Get-Service FDResPub,fdPHost,SSDPSRV,upnphost -ErrorAction SilentlyContinue
 Check 'Discovery services running' { @($svc | Where-Object { $_.Status -ne 'Running' }).Count -eq 0 } (($svc | ForEach-Object { $_.Name + '=' + $_.Status }) -join ', ')
 
-Check 'Blank-password network logon allowed' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse') -eq 0 } ([string](Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse'))
-Check 'Guest-share client enabled' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' 'AllowInsecureGuestAuth') -eq 1 }
+$shareExists = [bool](Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue)
+if ($AllowOpenShare) {
+    # Open sharing was requested: verify it is actually in place
+    Check 'Blank-password network logon allowed' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse') -eq 0 } ([string](Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse'))
+    Check 'Guest-share client enabled' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' 'AllowInsecureGuestAuth') -eq 1 }
+    Check 'Share "Share" exists' { [bool](Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue) } ((Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue).Path)
+    Check 'Share reachable locally' { Test-Path '\\localhost\Share' }
+}
+else {
+    # Default safe state: the open Everyone share and blank-password logon are off
+    Check 'Open share not enabled (safe default)' { -not $shareExists }
+    Check 'Blank-password network logon left at Windows default' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse') -ne 0 } ([string](Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse'))
+    Check 'Guest-share client left off' { (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' 'AllowInsecureGuestAuth') -ne 1 }
+}
 Check 'SMB2 enabled' { [bool](Get-SmbServerConfiguration).EnableSMB2Protocol }
-Check 'Share "Share" exists' { [bool](Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue) } ((Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue).Path)
-Check 'Share reachable locally' { Test-Path '\\localhost\Share' }
 
 $rule = Get-NetFirewallRule -DisplayName 'GamingPC LAN - SMB 445' -ErrorAction SilentlyContinue
 Check 'Firewall rule for SMB 445' { $rule -and $rule.Enabled -eq 'True' } ([string]$rule.Enabled)

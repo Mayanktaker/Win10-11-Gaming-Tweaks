@@ -36,6 +36,10 @@
     keep working; only the insecure legacy SMB1 dialect is disabled (-KeepSMB1
     keeps it for old NAS/XP boxes).
 
+.PARAMETER Audit
+    Non-destructive check of the applied gaming tweaks (no changes are made).
+    Exits with the number of drifted checks (0 = fully optimised).
+
 .PARAMETER SkipCleanup
     Skip disk cleanup and the Windows Update cache reset.
 
@@ -97,9 +101,9 @@
     to keep the modern menu.
 
 .PARAMETER KeepSearchUI
-    Keep the taskbar search UI untouched (it is removed by default since
-    v1.10.3). Running with this flag also undoes a removal this script
-    performed earlier.
+    Keep the taskbar search UI untouched (on Windows 11 it is removed by
+    default; on Windows 10 only the taskbar box is hidden). Running with
+    this flag also undoes a removal this script performed earlier.
 
 .PARAMETER KeepCopilot
     Do not disable Windows Copilot or the standalone Copilot app.
@@ -176,7 +180,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.10.9
+    Version: 1.11.0
 #>
 
 [CmdletBinding()]
@@ -223,7 +227,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.10.9'
+$ScriptVersion = '1.11.0'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -265,6 +269,7 @@ $script:LogTxtRoot = Join-Path $Root 'logs.txt'
 $script:LogTxtLocal = Join-Path $ScriptDir 'logs.txt'
 $svcOriginal = @{}
 $script:CreatedRegPaths = [System.Collections.Generic.List[string]]::new()
+$script:CreatedRegValues = [System.Collections.Generic.List[string]]::new()
 $script:Changed = 0
 $script:Stopwatch = [Diagnostics.Stopwatch]::StartNew()
 
@@ -298,19 +303,24 @@ function Section {
 
 function Set-Reg {
     param([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord')
-    if ($DryRun) { Log ('  [DRY] Set-Reg {0}\{1} = {2}' -f $Path, $Name, $Value) 'DarkGray'; return $true }
+    if ($Type -eq 'DWord' -and $Value -is [int64] -and $Value -gt [int32]::MaxValue) { $Value = [int]($Value - 4294967296) }
+    if ($DryRun) { Log ('  [DRY] Set-Reg {0}\{1} = {2}' -f $Path, $Name, $Value) 'DarkGray'; return }
     try {
+        $regPath = ($Path -replace '^Microsoft\.PowerShell\.Core\\Registry::', '') -replace '^HKLM:\\', 'HKLM\' -replace '^HKCU:\\', 'HKCU\'
         if (-not (Test-Path $Path)) {
             # Remember keys this script creates so Revert can delete them again
-            $regPath = $Path -replace '^HKLM:\\', 'HKLM\' -replace '^HKCU:\\', 'HKCU\'
             if (-not $script:CreatedRegPaths.Contains($regPath)) { $script:CreatedRegPaths.Add($regPath) }
             New-Item -Path $Path -Force -ErrorAction Stop | Out-Null
+        } else {
+            # Existing key: remember a brand-new value so Revert deletes it again
+            if ($null -eq (Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue)) {
+                $entry = '{0}|{1}' -f $regPath, $Name
+                if (-not $script:CreatedRegValues.Contains($entry)) { $script:CreatedRegValues.Add($entry) }
+            }
         }
         New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
-        return $true
     } catch {
         Log ('  ! {0}\{1} -> {2}' -f $Path, $Name, $_.Exception.Message) 'DarkYellow'
-        return $false
     }
 }
 
@@ -360,6 +370,28 @@ function Find-BrowserExe {
     return $null
 }
 
+# Verifies a downloaded installer: sane size, and not a tampered/broken signature
+function Test-InstallerFile {
+    param([string]$Path, [string]$Display, [long]$MinBytes = 50KB)
+    if ((Get-Item -LiteralPath $Path -ErrorAction Stop).Length -lt $MinBytes) { throw 'download too small, aborted' }
+    $sig = Get-AuthenticodeSignature -FilePath $Path -ErrorAction Stop
+    if ($sig.Status -eq 'HashMismatch' -or $sig.Status -eq 'NotTrusted' -or $sig.Status -eq 'UnknownError') {
+        throw ('installer signature check failed: {0}' -f $sig.Status)
+    }
+    if ($sig.Status -ne 'Valid') { Log ('  Note: {0} installer is not code-signed (status: {1})' -f $Display, $sig.Status) 'DarkYellow' }
+}
+
+# Waits for a freshly installed browser executable to appear
+function Wait-BrowserExe {
+    param([string]$Key, [int]$Seconds = 60)
+    for ($i = 0; $i -lt $Seconds; $i += 2) {
+        $found = Find-BrowserExe $Key
+        if ($found) { return $found }
+        Start-Sleep -Seconds 2
+    }
+    return $null
+}
+
 Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
 Log ('  ◆ Gaming Setup v{0}   ·   {1}   ·   {2}' -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) 'White'
 Log '  Created by Mayanktaker Computers & Web Development  ·  https://mayanktaker.com' 'Cyan'
@@ -373,6 +405,42 @@ if ($ClassicContextMenu) { Log '  Note: -ClassicContextMenu is deprecated (class
 if ($EmptyRecycleBin) { Log '  Note: -EmptyRecycleBin is deprecated (bin is emptied by default now)' 'DarkGray' }
 if ($EnableHAGS) { Log '  Note: -EnableHAGS is deprecated (HAGS is enabled by default now)' 'DarkGray' }
 if ($DisableBrowserUpdaters) { Log '  Note: -DisableBrowserUpdaters is deprecated (pruning is the default now)' 'DarkGray' }
+
+# Load an existing service backup first so a re-run never overwrites the original state
+$svcBakPath = Join-Path $BakDir 'services-backup.json'
+if (Test-Path $svcBakPath) {
+    try {
+        foreach ($r in (Get-Content $svcBakPath -Raw | ConvertFrom-Json)) {
+            if ($r -and -not $svcOriginal.ContainsKey($r.Name)) { $svcOriginal[$r.Name] = [int]$r.Start }
+        }
+        Log ('  Existing service backup loaded: {0} entries' -f $svcOriginal.Count) 'DarkGray'
+    } catch { }
+}
+
+# HKCU settings apply to the account that approved UAC: warn when that is not the desktop user
+try {
+    $consoleUser = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName
+    $elevUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if ($consoleUser -and $elevUser -and ($consoleUser -ne $elevUser)) {
+        Log ('  Note: elevated as {0}, but the desktop user is {1}.' -f $elevUser, $consoleUser) 'Yellow'
+        Log ('        HKCU tweaks (menu, animations, Game Mode) apply to {0} only.' -f $elevUser) 'Yellow'
+    }
+} catch { }
+
+# Modern Standby (S0) detection that does not depend on the Windows display
+# language: powercfg /a prints the available states first, so whichever of
+# S0 / S3 appears first is the sleep model the platform actually uses.
+function Test-ModernStandby {
+    try {
+        $text = ((powercfg.exe /a) -join "`n")
+        $mS0 = [regex]::Match($text, '\(\s*S0\b')
+        $mS3 = [regex]::Match($text, '\(\s*S3\b')
+        if ($mS0.Success -and -not $mS3.Success) { return $true }
+        if ($mS3.Success -and -not $mS0.Success) { return $false }
+        if ($mS0.Success -and $mS3.Success) { return ($mS0.Index -lt $mS3.Index) }
+        return $false
+    } catch { return $false }
+}
 
 $os = Get-CimInstance Win32_OperatingSystem
 $cs = Get-CimInstance Win32_ComputerSystem
@@ -497,10 +565,58 @@ if ($Audit) {
         $allTuned
     }
 
-    Test-AuditCheck 'High or Ultimate Performance power scheme active' {
-        $activeGuid = (& powercfg.exe /getactivescheme 2>&1)
-        $activeGuid -match 'e9a42b02-d5df-448d-aa00-03f14749eb61|8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c|High Performance|Ultimate Performance'
+    if (Test-ModernStandby) {
+        Log '  - High/Ultimate Performance scheme check skipped (Modern Standby keeps the current plan)' 'DarkGray'
+    } else {
+        Test-AuditCheck 'High or Ultimate Performance power scheme active' {
+            $act = ((& powercfg.exe /getactivescheme 2>&1) -join ' ')
+            $actGuid = [regex]::Match($act, '[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}').Value.ToLower()
+            if (-not $actGuid) { return $false }
+            # GUIDs only (language-independent): the built-in plans plus the ones this setup created
+            $perfGuids = @('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
+            $pCreated = Join-Path $BakDir 'power-created.txt'
+            if (Test-Path $pCreated) {
+                try { foreach ($l in (Get-Content $pCreated)) { $perfGuids += $l.Trim().ToLower() } } catch { }
+            }
+            $perfGuids -contains $actGuid
+        }
     }
+
+    if (-not $DisableHAGS) {
+        Test-AuditCheck 'Hardware-Accelerated GPU Scheduling enabled (HwSchMode = 2)' {
+            (Get-ItemPropertyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' -ErrorAction SilentlyContinue) -eq 2
+        }
+    }
+
+    Test-AuditCheck 'Power throttling off for games (PowerThrottlingOff = 1)' {
+        (Get-ItemPropertyValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' 'PowerThrottlingOff' -ErrorAction SilentlyContinue) -eq 1
+    }
+
+    Test-AuditCheck 'Startup-app delay off (StartupDelayInMSec = 0)' {
+        (Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize' 'StartupDelayInMSec' -ErrorAction SilentlyContinue) -eq 0
+    }
+
+    if ($IsWin11 -and -not $KeepWin11Menu) {
+        Test-AuditCheck 'Classic right-click menu enabled' {
+            Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+        }
+    }
+
+    if ($IsWin11 -and -not $KeepSearchUI) {
+        Test-AuditCheck 'Taskbar search UI disabled' {
+            $hostExe = 'C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe'
+            ((Test-Path ($hostExe + '.disabled')) -or -not (Test-Path $hostExe))
+        }
+    }
+
+    try {
+        if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
+            Test-AuditCheck 'Defender scan capped (low CPU priority, <= 10% CPU)' {
+                $mp = Get-MpPreference
+                ([bool]$mp.EnableLowCpuPriority) -and ([int]$mp.ScanAvgCPULoadFactor -le 10)
+            }
+        }
+    } catch { }
 
     if ($IsWin11) {
         Test-AuditCheck 'Windows Copilot disabled' {
@@ -517,6 +633,9 @@ if ($Audit) {
     if (-not $KeepWindowsUpdate) {
         Test-AuditCheck 'Windows Update service disabled (wuauserv)' {
             (Get-SvcStartValue 'wuauserv') -eq 4
+        }
+        Test-AuditCheck 'Windows Update auto-update policy disabled (NoAutoUpdate = 1)' {
+            (Get-ItemPropertyValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate' -ErrorAction SilentlyContinue) -eq 1
         }
     }
 
@@ -653,7 +772,10 @@ $regBackups = @(
     @{ H = 'HKCU'; P = 'Control Panel\International'; F = 'international.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'; F = 'user-visualeffects.reg' },
     @{ H = 'HKCU'; P = 'Software\Microsoft\GameBar'; F = 'gamebar.reg' },
-    @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; F = 'graphicsdrivers.reg' }
+    @{ H = 'HKLM'; P = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; F = 'graphicsdrivers.reg' },
+    @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; F = 'explorer-serialize.reg' },
+    @{ H = 'HKCU'; P = 'Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; F = 'background-access.reg' },
+    @{ H = 'HKLM'; P = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; F = 'do-config.reg' }
 )
 $okBackups = 0
 foreach ($b in $regBackups) {
@@ -667,7 +789,8 @@ foreach ($b in $regBackups) {
         $okBackups++
     }
 }
-Log ('  {0} registry keys backed up -> {1}' -f $okBackups, $BakDir) 'Green'
+if ($DryRun) { Log '  [DRY] registry key backups skipped (existing snapshots are never overwritten)' 'DarkGray' }
+else { Log ('  {0} registry keys backed up -> {1}' -f $okBackups, $BakDir) 'Green' }
 
 # ================================================================ 1. UI / EXPLORER
 Section 'Explorer / UI responsiveness'
@@ -759,7 +882,8 @@ if ($SkipTimeTune) {
         Restart-Service -Name w32time -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         & w32tm.exe /resync /force 2>&1 | Out-Null
-        Log '  Time sync -> time.google.com (Google Public NTP)' 'Green'
+        if ($LASTEXITCODE -eq 0) { Log '  Time sync -> time.google.com (Google Public NTP)' 'Green' }
+        else { Log '  Time sync configured (time.google.com); the next resync runs automatically' 'DarkYellow' }
     } catch {
         Log ('  Time sync tweak skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
     }
@@ -789,19 +913,17 @@ if (-not $DryRun -and -not (Test-Path (Join-Path $BakDir 'hibernation-state.json
     $hibState | ConvertTo-Json | Set-Content -Path (Join-Path $BakDir 'hibernation-state.json') -Encoding UTF8
 }
 
-# Modern Standby (S0) machines manage power through Settings, not legacy
-# schemes: forcing High/Ultimate there is what makes the Windows 11 power
-# page unresponsive. Detect it and keep the current scheme instead.
-$modernStandby = $false
-try {
-    $sleepOut = ((powercfg /a) -join ' ')
-    $availPart = ($sleepOut -split 'not available')[0]
-    $modernStandby = ($availPart -match 'Low Power Idle|Standby \(S0')
-} catch { }
+# Modern Standby (S0) machines keep the current scheme (forcing High/Ultimate
+# there is what makes the Windows 11 power page unresponsive).
+$modernStandby = Test-ModernStandby
 
 $ultPlan = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
 $hiPlan  = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 $createdSchemeFile = Join-Path $BakDir 'power-created.txt'
+$createdSchemes = @()
+if (Test-Path $createdSchemeFile) {
+    try { $createdSchemes = @(Get-Content $createdSchemeFile | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }) } catch { }
+}
 
 if ($DryRun) {
     Log '  [DRY] power scheme activation and hibernation changes skipped' 'DarkGray'
@@ -809,42 +931,44 @@ if ($DryRun) {
     Log '  Modern Standby (S0) detected - keeping current scheme so Windows 11 power settings stay usable' 'Green'
     Log ('  Active plan unchanged -> {0}' -f ((powercfg /getactivescheme) -join ' ')) 'DarkGray'
 } else {
-    # Reuse an existing Ultimate Performance copy instead of duplicating a
-    # new one on every run (duplicates pile up and clutter Power Options).
+    # Only GUIDs recorded in power-created.txt are reused or deleted, so a
+    # user-made plan with a similar name is never touched.
     $planList = (powercfg /list) -join ' '
     $ultGuid = $null
-    if (Test-Path $createdSchemeFile) {
-        $createdGuid = (Get-Content $createdSchemeFile -Raw).Trim()
-        if ($createdGuid -and ($planList -match $createdGuid)) { $ultGuid = $createdGuid }
-    }
+    foreach ($g in $createdSchemes) { if ($planList -match [regex]::Escape($g)) { $ultGuid = $g; break } }
     if (-not $ultGuid) {
         foreach ($m in [regex]::Matches($planList, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*\(([^)]+)\)')) {
-            if ($m.Groups[2].Value -match 'Ultimate') { $ultGuid = $m.Groups[1].Value; break }
+            if ($m.Groups[2].Value -match 'Ultimate') { $ultGuid = $m.Groups[1].Value.ToLower(); break }
         }
     }
+    $schemeChanged = $false
     if (-not $ultGuid) {
         # Duplicate once and capture the NEW GUID from the output
         $dupOut = (& powercfg.exe -duplicatescheme $ultPlan 2>&1) -join ' '
         $gMatch = [regex]::Match($dupOut, '[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}')
         if ($gMatch.Success) {
-            $ultGuid = $gMatch.Value
-            Set-Content -Path $createdSchemeFile -Value $ultGuid -Encoding ASCII
+            $ultGuid = $gMatch.Value.ToLower()
+            if ($createdSchemes -notcontains $ultGuid) { $createdSchemes += $ultGuid; $schemeChanged = $true }
             Log ('  Ultimate Performance scheme created: {0}' -f $ultGuid) 'DarkGray'
         }
     }
-    # Remove duplicate Ultimate copies left behind by older script versions
-    foreach ($m in [regex]::Matches($planList, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*\(([^)]+)\)')) {
-        $dupGuid = $m.Groups[1].Value
-        if (($m.Groups[2].Value -match 'Ultimate') -and $dupGuid -ne $ultGuid -and $dupGuid -ne $script:OrigPowerScheme) {
-            & powercfg.exe /delete $dupGuid 2>&1 | Out-Null
-            Log ('  removed duplicate power scheme: {0}' -f $dupGuid) 'DarkGray'
+    # Delete leftover copies this setup created on older runs (never other plans)
+    foreach ($g in @($createdSchemes)) {
+        if ($g -ne $ultGuid -and $g -ne $script:OrigPowerScheme -and ($planList -match [regex]::Escape($g))) {
+            & powercfg.exe /delete $g 2>&1 | Out-Null
+            $createdSchemes = @($createdSchemes | Where-Object { $_ -ne $g })
+            $schemeChanged = $true
+            Log ('  removed stale power scheme created by setup: {0}' -f $g) 'DarkGray'
         }
+    }
+    if ($schemeChanged -and $createdSchemes.Count -gt 0) {
+        Set-Content -Path $createdSchemeFile -Value ($createdSchemes -join "`r`n") -Encoding ASCII
     }
     $target = $ultGuid
     if (-not $target) { $target = $hiPlan }
     & powercfg.exe /setactive $target 2>&1 | Out-Null
     $planNow = (powercfg /getactivescheme) -join ' '
-    if ($planNow -notmatch $target) {
+    if ($planNow -notmatch [regex]::Escape($target)) {
         Log '  Could not activate performance scheme - keeping current plan' 'DarkYellow'
     } else {
         Log ('  Active plan -> {0}' -f $planNow)
@@ -864,7 +988,6 @@ if (-not $DryRun) {
     & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP STANDBYIDLE ($SleepMinutes * 60) 2>&1 | Out-Null
     & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE 0 2>&1 | Out-Null
     & powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE ($MonitorOffMinutes * 60) 2>&1 | Out-Null
-    & powercfg.exe /setactive SCHEME_CURRENT 2>&1 | Out-Null
     $sleepTxt = if ($SleepMinutes -eq 0) { 'never' } else { ('after {0} min' -f $SleepMinutes) }
     $monTxt = if ($MonitorOffMinutes -eq 0) { 'never' } else { ('after {0} min' -f $MonitorOffMinutes) }
     Log ('  Processor min 100%, PCIe ASPM off, sleep {0}, monitor off {1}' -f $sleepTxt, $monTxt)
@@ -1094,12 +1217,12 @@ foreach ($n in 'BingSearchEnabled','CortanaConsent','IsDeviceSearchHistoryEnable
 Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1
 Log '  Start menu search: Bing/web/cloud results OFF, local search only'
 
-# --- Search UI is REMOVED by default; -KeepSearchUI keeps it ---------------
+# --- Search UI is REMOVED by default on Windows 11; -KeepSearchUI keeps it ---
 # On Windows 11 the search UI is SearchHost.exe plus an Edge WebView2 tree
-# (~250 MB). Removal is the default since v1.10.3: the host is renamed
-# (undoable), a logon task removes any resident copy, and the taskbar
-# entry is hidden. Start menu / app launching still work. With -KeepSearchUI
-# the UI stays untouched and any removal this script performed is undone.
+# (~250 MB). The host is renamed (undoable), a logon task removes any resident
+# copy, and the taskbar entry is hidden. Windows 10 keeps SearchUI.exe (only
+# the taskbar box is hidden). Start menu / app launching still work. With
+# -KeepSearchUI the UI stays untouched and any removal this script did is undone.
 $searchMarker = Join-Path $BakDir 'searchui-disabled.json'
 $killTaskName = 'SearchHost-Kill'
 if ($DryRun) {
@@ -1109,13 +1232,15 @@ if ($DryRun) {
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 0
     Set-Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'SearchboxTaskbarMode' 0
 
-    # 2. Locate SearchHost.exe (absent on most LTSC images)
+    # 2. Locate SearchHost.exe (Windows 11 only; absent on most LTSC images)
     $searchExe = $null
-    foreach ($k in @(
-        'C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe',
-        'C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchHost.exe'
-    )) { if (Test-Path $k) { $searchExe = $k; break } }
-    if (-not $searchExe) {
+    if ($IsWin11) {
+        foreach ($k in @(
+            'C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe',
+            'C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchHost.exe'
+        )) { if (Test-Path $k) { $searchExe = $k; break } }
+    }
+    if ($IsWin11 -and -not $searchExe) {
         try {
             $cbs = Get-AppxPackage -Name 'MicrosoftWindows.Client.CBS' -ErrorAction Stop
             if ($cbs) {
@@ -1133,12 +1258,25 @@ if ($DryRun) {
     # 3. Kill any resident host, then rename the executable (undoable)
     Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    if ($searchExe -and (Test-Path ($searchExe + '.disabled')) -and (Test-Path $searchExe)) {
+    if (-not $IsWin11) {
+        # Clean up a logon task an older version may have left on Windows 10
+        & schtasks.exe /Delete /TN $killTaskName /F 2>&1 | Out-Null
+        Remove-Item (Join-Path $Root 'kill-searchhost.ps1') -Force -ErrorAction SilentlyContinue
+        Log '  Windows 10: taskbar search box hidden; SearchUI.exe left untouched' 'DarkGray'
+    } elseif ($searchExe -and (Test-Path ($searchExe + '.disabled')) -and (Test-Path $searchExe)) {
         # Windows Update restored the executable: the .disabled copy is an orphan
         Remove-Item ($searchExe + '.disabled') -Force -ErrorAction SilentlyContinue
         Remove-Item $searchMarker -Force -ErrorAction SilentlyContinue
         Log '  SearchHost.exe restored by an update - cleaned up leftover copy' 'DarkGray'
     } elseif ($searchExe -and (Test-Path ($searchExe + '.disabled'))) {
+        if (-not (Test-Path $searchMarker)) {
+            # A previous run lost its marker: recreate it so Revert can restore
+            [PSCustomObject]@{
+                OriginalPath = $searchExe
+                DisabledPath = $searchExe + '.disabled'
+                DisabledAt   = (Get-Date -Format o)
+            } | ConvertTo-Json | Set-Content -Path $searchMarker -Encoding UTF8
+        }
         Log '  SearchHost.exe already disabled' 'DarkGray'
     } elseif ($searchExe -and (Test-Path $searchExe)) {
         try {
@@ -1157,23 +1295,26 @@ if ($DryRun) {
             Log ('  SearchHost rename failed: {0}' -f $_.Exception.Message) 'DarkYellow'
         }
     } else {
-        Log '  SearchHost.exe not found (LTSC) - nothing to rename' 'DarkGray'
+        Log '  SearchHost.exe not found - nothing to rename' 'DarkGray'
     }
 
     # 4. Logon cleanup task: belt and braces for updates that restore the file
-    $killer = @'
+    if ($IsWin11) {
+        $killer = @'
 # kill-searchhost.ps1 - keep the disabled search UI out of memory.
 Stop-Process -Name SearchHost -Force -ErrorAction SilentlyContinue
 '@
-    $killerPath = Join-Path $Root 'kill-searchhost.ps1'
-    Set-Content -Path $killerPath -Value $killer -Encoding ASCII
-    & schtasks.exe /Delete /TN $killTaskName /F 2>&1 | Out-Null
-    $tr = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}"' -f $killerPath
-    & schtasks.exe /Create /TN $killTaskName /TR $tr /SC ONLOGON /DELAY 0000:15 /RL HIGHEST /RU SYSTEM /F 2>&1 | Out-Null
-    Log '  Search UI fully disabled; logon task SearchHost-Kill installed' 'Green'
+        $killerPath = Join-Path $Root 'kill-searchhost.ps1'
+        Set-Content -Path $killerPath -Value $killer -Encoding ASCII
+        & schtasks.exe /Delete /TN $killTaskName /F 2>&1 | Out-Null
+        $tr = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File {0}' -f $killerPath
+        & schtasks.exe /Create /TN $killTaskName /TR $tr /SC ONLOGON /DELAY 0000:15 /RL HIGHEST /RU SYSTEM /F 2>&1 | Out-Null
+        Log '  Search UI fully disabled; logon task SearchHost-Kill installed' 'Green'
+    }
 } else {
     # Default: search stays untouched. Only undo an older version's removal.
     & schtasks.exe /Delete /TN $killTaskName /F 2>&1 | Out-Null
+    Remove-Item (Join-Path $Root 'kill-searchhost.ps1') -Force -ErrorAction SilentlyContinue
     if (Test-Path $searchMarker) {
         try {
             $m = Get-Content $searchMarker -Raw | ConvertFrom-Json
@@ -1265,28 +1406,38 @@ if (Test-Path $taskBakFile) {
 $tasksDisabledList = [System.Collections.Generic.List[string]]::new()
 foreach ($bakTask in $existingTaskBak) { $tasksDisabledList.Add([string]$bakTask) }
 
+# Disables one scheduled task; returns 'off', 'already' or 'failed'
+function Disable-TaskSafe {
+    param($Task)
+    if ($Task.State -eq 'Disabled') { return 'already' }
+    if ($DryRun) { Log ('  - [DRY] task off: {0}' -f $Task.TaskName) 'DarkGray'; return 'off' }
+    try {
+        Disable-ScheduledTask -TaskPath $Task.TaskPath -TaskName $Task.TaskName -ErrorAction Stop | Out-Null
+        $full = $Task.TaskPath + $Task.TaskName
+        if (-not $tasksDisabledList.Contains($full)) { $tasksDisabledList.Add($full) }
+        Log ('  - task off: {0}' -f $Task.TaskName) 'DarkGray'
+        return 'off'
+    } catch {
+        return 'failed'
+    }
+}
+
 $taskOff = 0
+$taskFail = 0
 foreach ($t in $tasks) {
     try {
         $tp = (Split-Path $t -Parent).TrimEnd('\') + '\'
         $tn = Split-Path $t -Leaf
         $st = Get-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction Stop
-        if ($st.State -ne 'Disabled') {
-            if ($DryRun) {
-                Log ('  - [DRY] task off: {0}' -f $tn) 'DarkGray'
-            } else {
-                Disable-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction Stop | Out-Null
-                if (-not $tasksDisabledList.Contains($t)) { $tasksDisabledList.Add($t) }
-                $taskOff++
-                Log ('  - task off: {0}' -f $tn) 'DarkGray'
-            }
-        }
+        $r = Disable-TaskSafe $st
+        if ($r -eq 'off' -and -not $DryRun) { $taskOff++ } elseif ($r -eq 'failed') { $taskFail++ }
     } catch { }
 }
 if (-not $DryRun -and $tasksDisabledList.Count -gt 0) {
     $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
 }
 Log ('  {0} telemetry/junk scheduled tasks disabled' -f $taskOff)
+if ($taskFail -gt 0) { Log ('  {0} task(s) could not be disabled (protected by Windows)' -f $taskFail) 'DarkYellow' }
 
 # ================================================================ 4b. DEFENDER
 Section 'Windows Defender resource tuning'
@@ -1388,15 +1539,29 @@ try {
             }
         }
     }
-    # With Windows Update off, definitions do not refresh themselves:
-    # grab a fresh set now and tell the user to check manually afterwards.
-    if (-not $KeepWindowsUpdate) {
+    # With Windows Update off, definitions do not refresh themselves: grab a
+    # fresh set now. Windows Update must be reachable for this one call, so a
+    # disabled wuauserv (from an earlier run) is started temporarily.
+    if (-not $KeepWindowsUpdate -and -not $DryRun) {
+        $wuWasDisabled = ((Get-SvcStartValue 'wuauserv') -eq 4)
         try {
+            if ($wuWasDisabled) {
+                & sc.exe config wuauserv start= demand 2>&1 | Out-Null
+                Start-Service -Name wuauserv -ErrorAction SilentlyContinue
+                Start-Sleep -Seconds 2
+            }
             Update-MpSignature -ErrorAction Stop
-            Log '  Defender definitions refreshed now (WU is off: re-check manually in Windows Security)' 'Green'
+            Log '  Defender definitions refreshed now (Windows Update is off afterwards: they refresh on the next setup run)' 'Green'
         } catch {
-            Log '  Defender definition refresh failed - open Windows Security > Virus & threat protection > Check for updates' 'DarkYellow'
+            Log '  Defender definition refresh failed - definitions stay at the last downloaded set' 'DarkYellow'
+        } finally {
+            if ($wuWasDisabled) {
+                Stop-Service -Name wuauserv -Force -ErrorAction SilentlyContinue
+                & sc.exe config wuauserv start= disabled 2>&1 | Out-Null
+            }
         }
+    } elseif ($DryRun -and -not $KeepWindowsUpdate) {
+        Log '  [DRY] Defender definition refresh skipped' 'DarkGray'
     }
 } catch {
     Log ('  Defender tweak partial: {0}' -f $_.Exception.Message) 'DarkYellow'
@@ -1537,11 +1702,12 @@ if ($Browser -eq 'None') {
             if (-not $exe) {
                 Log ('  Installing {0} via winget (silent)...' -f $spec.Display)
                 & winget install -e --id $spec.WingetId --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
+                $exe = Wait-BrowserExe $Browser
             } else {
                 Log ('  Checking {0} updates via winget (silent)...' -f $spec.Display)
                 & winget upgrade -e --id $spec.WingetId --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-Null
+                $exe = Find-BrowserExe $Browser
             }
-            $exe = Find-BrowserExe $Browser
             if ($exe) { Log ('  {0} ready: {1}' -f $spec.Display, $exe) 'Green' }
             else { Log ('  {0} step done but exe not found - check manually' -f $spec.Display) 'DarkYellow' }
         } catch {
@@ -1556,33 +1722,37 @@ if ($Browser -eq 'None') {
             if (-not $asset) { throw 'no installer asset in latest release' }
             $tmp = Join-Path $env:TEMP ('ZenSetup-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
             Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing -ErrorAction Stop
-            if ((Get-Item $tmp -ErrorAction Stop).Length -lt 1MB) { throw 'download too small, aborted' }
+            Test-InstallerFile -Path $tmp -Display 'Zen' -MinBytes 1MB
             Log '  Installing Zen silently...'
             Start-Process -FilePath $tmp -ArgumentList '/S' -Wait -ErrorAction Stop
             Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-            $exe = Find-BrowserExe $Browser
+            $exe = Wait-BrowserExe $Browser
             if ($exe) { Log ('  Zen ready: {0}' -f $exe) 'Green' }
+            else { Log '  Zen installer finished but exe not found - check manually' 'DarkYellow' }
         } catch {
             Log ('  Zen install skipped: {0}' -f $_.Exception.Message) 'DarkYellow'
         }
-    } elseif ($spec.Url -and -not $exe) {
-        # No winget (older LTSC): vendor installer, silent, only when missing.
-        # Present browsers update via their own updater services instead.
-        try {
-            $tmp = Join-Path $env:TEMP ('{0}Setup-{1}.exe' -f $Browser, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-            Log ('  Downloading {0} from the official vendor URL...' -f $spec.Display)
-            Invoke-WebRequest -Uri $spec.Url -OutFile $tmp -UseBasicParsing -ErrorAction Stop
-            if ((Get-Item $tmp -ErrorAction Stop).Length -lt 500KB) { throw 'download too small, aborted' }
-            Log ('  Installing {0} silently...' -f $spec.Display)
-            Start-Process -FilePath $tmp -ArgumentList $spec.Args -Wait -ErrorAction Stop
-            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-            $exe = Find-BrowserExe $Browser
-            if ($exe) { Log ('  {0} ready: {1}' -f $spec.Display, $exe) 'Green' }
-        } catch {
-            Log ('  {0} install skipped: {1}' -f $spec.Display, $_.Exception.Message) 'DarkYellow'
+    } elseif ($spec.Url) {
+        # No winget on this build. Updater services are pruned by default, so the
+        # vendor installer is re-run each time to install or keep the browser current.
+        if ($exe -and $KeepBrowserUpdaters) {
+            Log ('  {0} present; its own updater keeps it current (-KeepBrowserUpdaters)' -f $spec.Display) 'DarkGray'
+        } else {
+            try {
+                $tmp = Join-Path $env:TEMP ('{0}Setup-{1}.exe' -f $Browser, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+                Log ('  Downloading {0} from the official vendor URL...' -f $spec.Display)
+                Invoke-WebRequest -Uri $spec.Url -OutFile $tmp -UseBasicParsing -ErrorAction Stop
+                Test-InstallerFile -Path $tmp -Display $spec.Display
+                Log ('  Installing {0} silently...' -f $spec.Display)
+                Start-Process -FilePath $tmp -ArgumentList $spec.Args -Wait -ErrorAction Stop
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                $exe = Wait-BrowserExe $Browser
+                if ($exe) { Log ('  {0} ready: {1}' -f $spec.Display, $exe) 'Green' }
+                else { Log ('  {0} installer finished but exe not found - check manually' -f $spec.Display) 'DarkYellow' }
+            } catch {
+                Log ('  {0} install skipped: {1}' -f $spec.Display, $_.Exception.Message) 'DarkYellow'
+            }
         }
-    } elseif ($spec.Url -and $exe) {
-        Log ('  {0} present; its own updater service keeps it current' -f $spec.Display) 'DarkGray'
     }
     Log '  Note: Revert does not uninstall browsers (use Settings > Apps)' 'DarkGray'
 }
@@ -1681,17 +1851,6 @@ Log ('  Free space: {0} GB -> {1} GB' -f $freeBefore, $freeMid) 'White'
 # ================================================================ 6. SERVICES
 Section 'Service slimming (gaming-only PC)'
 
-# Load an existing backup first so a re-run never overwrites the original state
-$jsonPath0 = Join-Path $BakDir 'services-backup.json'
-if (Test-Path $jsonPath0) {
-    try {
-        foreach ($r in (Get-Content $jsonPath0 -Raw | ConvertFrom-Json)) {
-            if (-not $svcOriginal.ContainsKey($r.Name)) { $svcOriginal[$r.Name] = [int]$r.Start }
-        }
-        Log ('  Existing service backup loaded: {0} entries' -f $svcOriginal.Count) 'DarkGray'
-    } catch { }
-}
-
 # Never touched: core Windows, LAN/SMB, security, audio, GPU, Xbox gaming
 $Protected = @(
     'RpcSs','DcomLaunch','RpcEptMapper','LSM','SamSs','Winmgmt','EventLog','Schedule','ProfSvc','gpsvc',
@@ -1704,7 +1863,7 @@ $Protected = @(
     'XblGameSave','XboxGipSvc','XboxNetApiSvc','GamingServices','GamingServicesNet','GameInputSvc',
     'FDResPub','fdPHost','dot3svc','EapHost','PolicyAgent','NcaSvc','NcbService','camsvc',
     'TimeBrokerSvc','QWAVE','SharedAccess','DeviceInstall','DsmSvc',
-    'TermService','UmRdpService','SessionEnv','NVDisplay.ContainerLocalSystem'
+    'TermService','UmRdpService','SessionEnv','NVDisplay.ContainerLocalSystem','Appinfo'
 )
 
 function Resolve-SvcName {
@@ -1717,6 +1876,7 @@ function Resolve-SvcName {
 
 function Set-SvcStart {
     param([string]$Pattern, [string]$StartValue, [string]$Why)
+    $wantReg = switch ($StartValue) { 'auto' {2} 'demand' {3} 'disabled' {4} default {3} }
     foreach ($n in (Resolve-SvcName $Pattern)) {
         if ($Protected -contains $n) { Log ('  KEEP  {0,-42} {1}' -f $n, '(protected)') 'DarkGray'; continue }
         $w = Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f $n) -ErrorAction SilentlyContinue
@@ -1727,9 +1887,12 @@ function Set-SvcStart {
             $script:Changed++
             continue
         }
+        $curReg = [int](Get-SvcStartValue $n)
+        if ($curReg -eq $wantReg -and ($StartValue -ne 'disabled' -or $w.State -ne 'Running')) { continue }
         if ($StartValue -eq 'disabled') {
-            $runningDeps = @(Get-Service -Name $n -ErrorAction SilentlyContinue).DependentServices |
-                Where-Object { $_.Status -eq 'Running' -and $Protected -notcontains $_.Name }
+            # Per-user service instances (Name_hexid) are session-scoped, not a real dependency
+            $runningDeps = @((Get-Service -Name $n -ErrorAction SilentlyContinue).DependentServices |
+                Where-Object { $_.Status -eq 'Running' -and $Protected -notcontains $_.Name -and $_.Name -notmatch '_[0-9a-f]{6,}$' })
             if ($runningDeps.Count -gt 0) {
                 Log ('  SKIP  {0,-42} dependents running: {1}' -f $n, (($runningDeps | Select-Object -ExpandProperty Name) -join ',')) 'DarkYellow'
                 continue
@@ -1742,9 +1905,8 @@ function Set-SvcStart {
         & sc.exe config $n start= $StartValue 2>&1 | Out-Null
         $after = (Get-CimInstance Win32_Service -Filter ("Name='{0}'" -f $n) -ErrorAction SilentlyContinue).StartMode
         $afterReg = [int](Get-SvcStartValue $n)
-        $wantReg = switch ($StartValue) { 'auto' {2} 'demand' {3} 'disabled' {4} default {3} }
         if ($afterReg -ne $wantReg) {
-            Log ('  NOCHG {0,-42} {1,-9} (protected by Windows)' -f $n, $w.StartMode) 'DarkYellow'
+            Log ('  NOCHG {0,-42} {1,-9} (protected - Windows keeps it)' -f $n, $w.StartMode) 'DarkYellow'
             continue
         }
         Log ('  {0,-6} {1,-42} {2,-9} -> {3,-9} {4}' -f 'SET', $n, $w.StartMode, $after, $Why) 'Green'
@@ -1773,10 +1935,11 @@ if ($NoLAN) {
         }
     } catch { }
 
-    # 2. RFC1918 address also counts, even if the profile query is unavailable
+    # 2. RFC1918 address on a physical adapter also counts (virtual adapters ignored)
     try {
+        $physIf = @(Get-NetAdapter -Physical -ErrorAction Stop | Select-Object -ExpandProperty ifIndex)
         $rfc1918 = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
-            Where-Object { $_.IPAddress -match '^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)' })
+            Where-Object { $physIf -contains $_.InterfaceIndex -and $_.IPAddress -match '^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)' })
         if ($rfc1918.Count -gt 0) {
             $lanPresent = $true
             $lanReasons += 'private IPv4'
@@ -1845,12 +2008,9 @@ Set-SvcStart 'AJRouter' 'disabled' 'AllJoyn router'
 Set-SvcStart 'WMPNetworkSvc' 'disabled' 'media sharing'
 Set-SvcStart 'RetailDemo' 'disabled' 'retail demo'
 Set-SvcStart 'icssvc' 'disabled' 'mobile hotspot'
-Set-SvcStart 'WwanSvc' 'disabled' 'cellular'
 Set-SvcStart 'SDRSVC' 'disabled' 'windows backup'
 Set-SvcStart 'TrkWks' 'disabled' 'link tracking'
 Set-SvcStart 'KtmRm' 'disabled' 'KTM resource manager'
-Set-SvcStart 'SensorService' 'disabled' 'sensors'
-Set-SvcStart 'SensrSvc' 'disabled' 'sensor monitoring'
 
 Log '-- WCF / MSMQ / enterprise --'
 Set-SvcStart 'NetTcpPortSharing' 'disabled' 'WCF port sharing'
@@ -1897,13 +2057,14 @@ else {
 if ($sysMainDecision -eq 'off') { Set-SvcStart 'SysMain' 'disabled' 'SSD - prefetch not needed' }
 else { Log '  KEEP  SysMain (HDD detected)' 'DarkGray' }
 
-# Tablet input: disable when there is no touch screen or pen
+# Tablet input: disable when there is no touch screen, pen or drawing tablet
 $hasTouch = $false
 try {
-    $hasTouch = [bool](Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match 'HID-compliant touch screen|Pen device' } | Select-Object -First 1)
+    $hasTouch = [bool](Get-PnpDevice -ErrorAction SilentlyContinue |
+        Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'touch screen|HID-compliant pen|Pen device|Wacom|digitizer' } | Select-Object -First 1)
 } catch { }
 if (-not $hasTouch) { Set-SvcStart 'TabletInputService' 'disabled' 'no touch/pen' }
+else { Log '  KEEP  TabletInputService (touch/pen hardware detected)' 'DarkGray' }
 
 # ---- Hardware-adaptive: only disable what the machine does not have ----
 Log '-- Hardware-adaptive (hardware not present) --'
@@ -1944,14 +2105,33 @@ try {
 } catch { }
 if (-not $hasBio) { Set-SvcStart 'WbioSrvc' 'disabled' 'no fingerprint/iris' }
 
+$hasWwan = $false
+try {
+    $hasWwan = [bool](Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
+        Where-Object { $_.InterfaceDescription -match 'WWAN|Mobile Broadband|Cellular|\bLTE\b' } | Select-Object -First 1)
+} catch { }
+if (-not $hasWwan) { Set-SvcStart 'WwanSvc' 'disabled' 'no cellular modem' }
+else { Log '  KEEP  WwanSvc (cellular adapter detected)' 'DarkGray' }
+
+$hasSensor = $false
+try { $hasSensor = [bool](Get-PnpDevice -Class Sensor -ErrorAction SilentlyContinue | Where-Object Status -eq 'OK' | Select-Object -First 1) } catch { }
+if (-not $hasSensor -and -not $hasTouch) {
+    Set-SvcStart 'SensorService' 'disabled' 'no sensors'
+    Set-SvcStart 'SensrSvc' 'disabled' 'no sensors'
+} else { Log '  KEEP  Sensor services (sensor / touch hardware detected)' 'DarkGray' }
+
 Log '-- Extra (gaming-only, remote/legacy) --'
 Set-SvcStart 'WinRM' 'disabled' 'remote management'
 Set-SvcStart 'TapiSrv' 'disabled' 'telephony (PhoneSvc off)'
 Set-SvcStart 'WorkFoldersSvc' 'disabled' 'work folders'
 Set-SvcStart 'SmsRouter' 'disabled' 'SMS router'
 Set-SvcStart 'SEMgrSvc' 'disabled' 'NFC payments'
-Set-SvcStart 'SCardSvr' 'disabled' 'smart card'
-Set-SvcStart 'ScDeviceEnum' 'disabled' 'smart card enumeration'
+$hasSmartCard = $false
+try { $hasSmartCard = [bool](Get-PnpDevice -Class SmartCardReader -ErrorAction SilentlyContinue | Where-Object Status -eq 'OK' | Select-Object -First 1) } catch { }
+if (-not $hasSmartCard) {
+    Set-SvcStart 'SCardSvr' 'disabled' 'no smart card reader'
+    Set-SvcStart 'ScDeviceEnum' 'disabled' 'no smart card reader'
+} else { Log '  KEEP  Smart Card services (reader detected)' 'DarkGray' }
 Set-SvcStart 'TieringEngineService' 'disabled' 'storage tiers'
 Set-SvcStart 'DmEnrollmentSvc' 'disabled' 'MDM enrollment'
 Set-SvcStart 'diagsvc' 'disabled' 'diagnostic execution'
@@ -1959,7 +2139,8 @@ Set-SvcStart 'WdiServiceHost' 'disabled' 'diagnostics host'
 Set-SvcStart 'WdiSystemHost' 'disabled' 'diagnostics system host'
 Set-SvcStart 'WalletService' 'disabled' 'wallet'
 Set-SvcStart 'AssignedAccessManagerSvc' 'disabled' 'kiosk assigned access'
-Set-SvcStart 'tzautoupdate' 'disabled' 'auto timezone'
+if ($SkipTimeTune) { Log '  KEEP  tzautoupdate (-SkipTimeTune)' 'DarkGray' }
+else { Set-SvcStart 'tzautoupdate' 'disabled' 'auto timezone (IST is set by this script)' }
 Set-SvcStart 'autotimesvc' 'disabled' 'cellular time sync'
 Set-SvcStart 'SharedRealitySvc' 'disabled' 'spatial perception'
 Set-SvcStart 'MixedRealityOpenXRSvc' 'disabled' 'mixed reality OpenXR'
@@ -1976,27 +2157,17 @@ if (-not $KeepBrowserUpdaters) {
     Set-SvcStart 'GoogleChromeElevationService' 'disabled' 'chrome elevation'
     Set-SvcStart 'GoogleUpdater*' 'disabled' 'google updater'
     Set-SvcStart 'JavaQuickStarterService' 'disabled' 'java quick starter'
-    $upCount = 0
+    $upCount = 0; $upFail = 0
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'EdgeUpdate|GoogleUpdate|GoogleUpdater|Java' })) {
-        $full = $t.TaskPath + $t.TaskName
-        try {
-            if ($t.State -ne 'Disabled') {
-                if ($DryRun) {
-                    Log ('  [DRY] task off: {0}' -f $t.TaskName) 'DarkGray'
-                } else {
-                    Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
-                    if (-not $tasksDisabledList.Contains($full)) { $tasksDisabledList.Add($full) }
-                    Log ('  - task off: {0}' -f $t.TaskName) 'DarkGray'
-                    $upCount++
-                }
-            }
-        } catch { }
+        $r = Disable-TaskSafe $t
+        if ($r -eq 'off') { $upCount++ } elseif ($r -eq 'failed') { $upFail++ }
     }
     # Section 4 already wrote tasks-backup.json, so merge these additions now
     if (-not $DryRun -and $tasksDisabledList.Count -gt 0) {
         $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
     }
     Log ('  {0} updater scheduled tasks disabled' -f $upCount)
+    if ($upFail -gt 0) { Log ('  {0} updater task(s) could not be disabled (protected by Windows)' -f $upFail) 'DarkYellow' }
 }
 
 if ($KeepWindowsUpdate) {
@@ -2007,28 +2178,28 @@ if ($KeepWindowsUpdate) {
     Set-SvcStart 'UsoSvc' 'disabled' 'update orchestrator'
     Set-SvcStart 'WaaSMedicSvc' 'disabled' 'update medic'
     Set-SvcStart 'DoSvc' 'disabled' 'delivery optimization'
+    if (-not $DryRun -and (Get-SvcStartValue 'WaaSMedicSvc') -ne 4) {
+        Log '  Note: WaaSMedicSvc is Windows-protected and stays enabled; policy + wuauserv/UsoSvc keep updates off.' 'DarkGray'
+    }
     try {
-        $wuPrefixes = @('\Microsoft\Windows\UpdateOrchestrator\','\Microsoft\Windows\WindowsUpdate\','\Microsoft\Windows\WaaSMedic\')
-        $wuCount = 0
+        $wuPrefixes = @(
+            '\Microsoft\Windows\InstallService\',
+            '\Microsoft\Windows\UpdateOrchestrator\',
+            '\Microsoft\Windows\UpdateAssistant\',
+            '\Microsoft\Windows\WaaSMedic\',
+            '\Microsoft\Windows\WindowsUpdate\',
+            '\Microsoft\WindowsUpdate\'
+        )
+        $wuCount = 0; $wuFail = 0
         foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $tp = $_.TaskPath; @($wuPrefixes | Where-Object { $tp -like ($_ + '*') }).Count -gt 0 })) {
-            $full = $t.TaskPath + $t.TaskName
-            try {
-                if ($t.State -ne 'Disabled') {
-                    if ($DryRun) {
-                        Log ('  [DRY] task off: {0}' -f $t.TaskName) 'DarkGray'
-                    } else {
-                        Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
-                        if (-not $tasksDisabledList.Contains($full)) { $tasksDisabledList.Add($full) }
-                        Log ('  - task off: {0}' -f $t.TaskName) 'DarkGray'
-                        $wuCount++
-                    }
-                }
-            } catch { }
+            $r = Disable-TaskSafe $t
+            if ($r -eq 'off') { $wuCount++ } elseif ($r -eq 'failed') { $wuFail++ }
         }
         if (-not $DryRun -and $tasksDisabledList.Count -gt 0) {
             $tasksDisabledList | ConvertTo-Json | Set-Content -Path $taskBakFile -Encoding UTF8
         }
         Log ('  {0} Windows Update scheduled tasks disabled' -f $wuCount)
+        if ($wuFail -gt 0) { Log ('  {0} update task(s) are protected by Windows (left as-is)' -f $wuFail) 'DarkYellow' }
     } catch {
         Log '  WU task scan skipped (scheduler unavailable)' 'DarkYellow'
     }
@@ -2039,6 +2210,7 @@ if ($KeepWindowsUpdate) {
     Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
     Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' 'SearchOrderConfig' 0
     Set-Reg 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings' 'IsContinuousInnovationOptedIn' 0
+    Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config' 'DODownloadMode' 0
     Log '  Windows Update policies set (no auto update, no WU drivers)'
 }
 
@@ -2112,7 +2284,12 @@ if ($SkipDns) {
                 $old = @(Get-DnsClientServerAddress -InterfaceIndex $nic.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop |
                     Select-Object -ExpandProperty ServerAddresses |
                     Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -ne '0.0.0.0' })
-                $dnsBackup += [PSCustomObject]@{ InterfaceIndex = $nic.InterfaceIndex; Name = $nic.Name; Servers = $old }
+                # DHCP-assigned DNS must be restored as DHCP, not as static servers
+                $ifKey = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($nic.InterfaceGuid)"
+                $staticNs = (Get-ItemProperty -Path $ifKey -Name 'NameServer' -ErrorAction SilentlyContinue).NameServer
+                $dhcpNs = (Get-ItemProperty -Path $ifKey -Name 'DhcpNameServer' -ErrorAction SilentlyContinue).DhcpNameServer
+                $wasDhcp = ((-not $staticNs) -and $dhcpNs)
+                $dnsBackup += [PSCustomObject]@{ InterfaceIndex = $nic.InterfaceIndex; Name = $nic.Name; Servers = $old; Dhcp = [bool]$wasDhcp }
                 $local = @($old | Where-Object { $_ -match '^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|127\.)' })
                 $final = @()
                 if ($DnsKeepLocalFirst -and $local.Count -gt 0) { $final += $local[0] }
@@ -2159,7 +2336,8 @@ try {
         }
     }
 } catch { }
-Log ('  Nagle disabled on {0} interface(s)' -f $nagleCount) 'Green'
+if ($DryRun) { Log ('  [DRY] Nagle would be disabled on {0} interface(s)' -f $nagleCount) 'DarkGray' }
+else { Log ('  Nagle disabled on {0} interface(s)' -f $nagleCount) 'Green' }
 
 # NIC power saving off (fixes packet drops / random latency spikes)
 if ($DryRun) {
@@ -2179,8 +2357,8 @@ if ($DryRun) {
 Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0
 Log '  Delivery Optimization peering OFF (LAN free for file transfer)'
 
-# SMB1: off for security, SMB2/3 stay on so Linux and Windows shares keep working.
-# Keep it automatically if an SMB 1.5 connection is already in use (old NAS/XP).
+# SMB1: off for security (server + optional feature), SMB2/3 stay on so Linux
+# and Windows shares keep working. Keep it if an SMB 1.5 connection is in use.
 if ($KeepSMB1) {
     Log '  KEEP SMB1 (requested with -KeepSMB1)' 'DarkGray'
 } else {
@@ -2198,12 +2376,20 @@ if ($KeepSMB1) {
             & reg.exe export $smbReg (Join-Path $BakDir 'smb1.reg') /y 2>&1 | Out-Null
         }
         if ($DryRun) {
-            Log '  [DRY] SMB1 would be disabled' 'DarkGray'
+            Log '  [DRY] SMB1 would be disabled (server + optional feature)' 'DarkGray'
         } else {
             try {
                 Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop
-                Log '  SMB1 disabled, SMB2/3 enabled (LAN shares OK)' 'Green'
-            } catch { Log '  SMB configuration skipped' 'DarkYellow' }
+                # The SMB1 client lives in the SMB1Protocol optional feature; record its state first
+                $smbFeat = Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -ErrorAction SilentlyContinue
+                if ($smbFeat -and $smbFeat.State -eq 'Enabled') {
+                    Set-Content -Path (Join-Path $BakDir 'smb1-feature.txt') -Value 'Enabled' -Encoding ASCII
+                    Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
+                    Log '  SMB1 disabled (server + client feature); SMB2/3 enabled (LAN shares OK)' 'Green'
+                } else {
+                    Log '  SMB1 disabled, SMB2/3 enabled (LAN shares OK)' 'Green'
+                }
+            } catch { Log ('  SMB configuration skipped: {0}' -f $_.Exception.Message) 'DarkYellow' }
         }
     }
 }
@@ -2214,9 +2400,9 @@ if ($DryRun) {
 } else {
     try {
         # Private/Domain profiles only: Public-profile rules stay off
-        Get-NetFirewallRule -DisplayGroup 'Network Discovery' -ErrorAction Stop |
+        Get-NetFirewallRule -Group '@FirewallAPI.dll,-32752' -ErrorAction Stop |
             Where-Object { $_.Profile -match 'Domain|Private' } | Enable-NetFirewallRule -ErrorAction SilentlyContinue
-        Get-NetFirewallRule -DisplayGroup 'File and Printer Sharing' -ErrorAction Stop |
+        Get-NetFirewallRule -Group '@FirewallAPI.dll,-28502' -ErrorAction Stop |
             Where-Object { $_.Profile -match 'Domain|Private' } | Enable-NetFirewallRule -ErrorAction SilentlyContinue
         Log '  Firewall: Network Discovery + File Sharing allowed on Private/Domain (LAN transfer)' 'Green'
     } catch { Log '  Firewall rule tweak skipped' 'DarkYellow' }
@@ -2224,33 +2410,54 @@ if ($DryRun) {
 
 # ================================================================ 8. EXPLORER + ICON CACHE
 Section 'Icon / thumbnail cache + Explorer restart'
-try {
-    if ($DryRun) {
-        Log '  [DRY] icon cache rebuild + Explorer restart skipped' 'DarkGray'
-    } else {
+if ($DryRun) {
+    Log '  [DRY] icon cache rebuild + Explorer restart skipped' 'DarkGray'
+} else {
+    $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    $hadAutoRestart = $false
+    $autoRestart = 1
+    try {
+        $ar = Get-ItemPropertyValue $winlogon 'AutoRestartShell' -ErrorAction Stop
+        $autoRestart = [int]$ar
+        $hadAutoRestart = $true
+    } catch { }
+    try {
+        # Explorer would auto-restart while deleting and lock the files again
+        Set-ItemProperty -Path $winlogon -Name 'AutoRestartShell' -Value 0 -Type DWord -ErrorAction SilentlyContinue
         Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 3
-
-        $freed = 0
-        $cacheDirs = @(
-            "$env:LOCALAPPDATA\Microsoft\Windows\Explorer",
-            "$env:LOCALAPPDATA"
-        )
-        foreach ($cd in $cacheDirs) {
+        for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $removed = 0; $left = 0; $freed = 0
+        foreach ($cd in @("$env:LOCALAPPDATA\Microsoft\Windows\Explorer", "$env:LOCALAPPDATA")) {
             if (-not (Test-Path $cd)) { continue }
             Get-ChildItem $cd -Force -ErrorAction SilentlyContinue |
                 Where-Object { $_.Name -match '^(iconcache|thumbcache).*\.db$|^IconCache\.db$' } |
                 ForEach-Object {
-                    try { $freed += $_.Length; Remove-Item $_.FullName -Force -ErrorAction Stop } catch { }
+                    $file = $_; $len = $file.Length; $done = $false
+                    for ($attempt = 0; $attempt -lt 4 -and -not $done; $attempt++) {
+                        try { Remove-Item $file.FullName -Force -ErrorAction Stop; $done = $true }
+                        catch { Start-Sleep -Milliseconds 300 }
+                    }
+                    if ($done) { $freed += $len; $removed++ } else { $left++ }
                 }
         }
-        Log ('  Icon + thumbnail cache cleared ({0:N0} MB)' -f ($freed / 1MB)) 'Green'
-
+        Log ('  Icon + thumbnail cache rebuilt: {0} files cleared, {1:N0} MB freed' -f $removed, ($freed / 1MB)) 'Green'
+        if ($left -gt 0) { Log ('  {0} cache file(s) were still locked and will refresh on reboot' -f $left) 'DarkYellow' }
+    } catch {
+        Log ('  Icon cache rebuild error: {0}' -f $_.Exception.Message) 'DarkYellow'
+    } finally {
+        if ($hadAutoRestart) {
+            Set-ItemProperty -Path $winlogon -Name 'AutoRestartShell' -Value $autoRestart -Type DWord -ErrorAction SilentlyContinue
+        } else {
+            Remove-ItemProperty -Path $winlogon -Name 'AutoRestartShell' -ErrorAction SilentlyContinue
+        }
         if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-        Start-Sleep -Seconds 2
+        Start-Sleep -Seconds 1
         Log '  Explorer restarted (tweaks + fresh icons)' 'Green'
     }
-} catch { Log '  Explorer restart skipped' 'DarkYellow' }
+}
 
 # ================================================================ 9. REVERT
 Section 'Backup + Revert script'
@@ -2274,6 +2481,18 @@ if ($DryRun) {
     if ($createdAll.Count -gt 0) {
         $createdAll | ConvertTo-Json | Set-Content -Path $createdFile -Encoding UTF8
         Log ('  Created-key list saved: {0} entries' -f $createdAll.Count) 'Green'
+    }
+
+    # Values this run added to pre-existing keys are remembered so Revert removes them
+    $createdValFile = Join-Path $BakDir 'created-reg-values.json'
+    $valuesAll = [System.Collections.Generic.List[string]]::new()
+    if (Test-Path $createdValFile) {
+        try { foreach ($c in @(Get-Content $createdValFile -Raw | ConvertFrom-Json)) { if ($c) { $valuesAll.Add([string]$c) } } } catch { }
+    }
+    foreach ($c in $script:CreatedRegValues) { if (-not $valuesAll.Contains($c)) { $valuesAll.Add($c) } }
+    if ($valuesAll.Count -gt 0) {
+        $valuesAll | ConvertTo-Json | Set-Content -Path $createdValFile -Encoding UTF8
+        Log ('  Added-value list saved: {0} entries' -f $valuesAll.Count) 'Green'
     }
 }
 
@@ -2316,6 +2535,25 @@ if (Test-Path $json) {
     RLog "  services-backup.json not found: $json" 'Yellow'
 }
 
+# 2a. Values this setup added to keys that already existed
+$createdVals = Join-Path $root 'backup\created-reg-values.json'
+if (Test-Path $createdVals) {
+    try {
+        foreach ($cv in @(Get-Content $createdVals -Raw | ConvertFrom-Json)) {
+            if (-not $cv) { continue }
+            $parts = ([string]$cv) -split '\|', 2
+            if ($parts.Count -ne 2) { continue }
+            $psKey = $parts[0] -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
+            if (Test-Path -LiteralPath $psKey) {
+                Remove-ItemProperty -LiteralPath $psKey -Name $parts[1] -Force -ErrorAction SilentlyContinue
+                RLog ("  removed value added by setup: {0} -> {1}" -f $parts[0], $parts[1]) 'Green'
+            }
+        }
+    } catch {
+        RLog ("  added-value cleanup failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
 # 2. Registry backups
 Get-ChildItem (Join-Path $root 'backup') -Filter '*.reg' -ErrorAction SilentlyContinue | ForEach-Object {
     & reg.exe import $_.FullName 2>&1 | Out-Null
@@ -2327,7 +2565,8 @@ $createdJson = Join-Path $root 'backup\created-reg-paths.json'
 if (Test-Path $createdJson) {
     try {
         foreach ($c in @(Get-Content $createdJson -Raw | ConvertFrom-Json)) {
-            if ($c -and (Test-Path ('Registry::' + $c))) {
+            $psKey = ([string]$c) -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
+            if ($c -and (Test-Path -LiteralPath $psKey)) {
                 & reg.exe delete $c /f 2>&1 | Out-Null
                 RLog ("  removed created key: {0}" -f $c) 'Green'
             }
@@ -2351,28 +2590,39 @@ if (Test-Path $pSchemeFile) {
     }
 }
 
-# 3b. Hibernation: only re-enable if it was enabled before the setup ran
+# 3b. Hibernation + Fast Startup: restore exactly what was there before
 $hibJson = Join-Path $root 'backup\hibernation-state.json'
-$hibWasOn = $false
+$hibState = $null
 if (Test-Path $hibJson) {
-    try { $hibWasOn = ((Get-Content $hibJson -Raw | ConvertFrom-Json).HibernationOn -eq $true) } catch { }
+    try { $hibState = Get-Content $hibJson -Raw | ConvertFrom-Json } catch { }
 }
-if ($hibWasOn) {
+if ($hibState -and $hibState.HibernationOn -eq $true) {
     & powercfg.exe /h on 2>&1 | Out-Null
     RLog "  hibernation re-enabled (it was on before)" 'Green'
 } else {
     RLog "  hibernation left off (it was off before)" 'DarkGray'
 }
+if ($hibState -and $null -ne $hibState.FastStartupOn) {
+    try {
+        $fsVal = 0
+        if ($hibState.FastStartupOn -eq $true) { $fsVal = 1 }
+        New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value $fsVal -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+        RLog ("  Fast Startup restored -> {0}" -f $(if ($fsVal -eq 1) { 'on' } else { 'off' })) 'Green'
+    } catch {
+        RLog ("  Fast Startup restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
 
-# 3c. Power schemes the setup created are removed again
+# 3c. Power schemes the setup created are removed again (never the active one)
 $createdScheme = Join-Path $root 'backup\power-created.txt'
 if (Test-Path $createdScheme) {
     try {
-        $cg = (Get-Content $createdScheme -Raw).Trim()
         $activeGuid = [regex]::Match(((powercfg /getactivescheme) -join ' '), '[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}').Value
-        if ($cg -and $cg -ne $activeGuid) {
-            & powercfg.exe /delete $cg 2>&1 | Out-Null
-            RLog ("  removed power scheme created by setup: {0}" -f $cg) 'Green'
+        foreach ($cg in @(Get-Content $createdScheme | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' })) {
+            if ($cg -ne $activeGuid) {
+                & powercfg.exe /delete $cg 2>&1 | Out-Null
+                RLog ("  removed power scheme created by setup: {0}" -f $cg) 'Green'
+            }
         }
         Remove-Item $createdScheme -Force -ErrorAction SilentlyContinue
     } catch {
@@ -2380,12 +2630,27 @@ if (Test-Path $createdScheme) {
     }
 }
 
-# 4. SMB1 configuration
+# 4. SMB1 configuration (server only re-enabled when it was on before)
 $smbReg = Join-Path $root 'backup\smb1.reg'
 if (Test-Path $smbReg) {
     & reg.exe import $smbReg 2>&1 | Out-Null
-    try { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction SilentlyContinue } catch { }
-    RLog "  restored SMB1 configuration" 'Green'
+    $smbWasOn = $false
+    try { $smbWasOn = [bool](Select-String -Path $smbReg -Pattern '"SMB1"=dword:00000001' -Quiet) } catch { }
+    if ($smbWasOn) {
+        try { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction SilentlyContinue } catch { }
+        RLog "  SMB1 server restored (it was enabled before)" 'Green'
+    } else {
+        RLog "  SMB1 stayed disabled (it was off before)" 'DarkGray'
+    }
+}
+$smbFeatBak = Join-Path $root 'backup\smb1-feature.txt'
+if (Test-Path $smbFeatBak) {
+    try {
+        Enable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
+        RLog "  SMB1 client feature re-enabled (it was on before)" 'Green'
+    } catch {
+        RLog ("  SMB1 feature restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
 }
 
 # 5. Scheduled tasks
@@ -2445,10 +2710,16 @@ $dnsBak = Join-Path $root 'backup\dns-backup.json'
 if (Test-Path $dnsBak) {
     try {
         foreach ($r in @(Get-Content $dnsBak -Raw | ConvertFrom-Json)) {
-            if (@($r.Servers).Count -gt 0) {
-                Set-DnsClientServerAddress -InterfaceIndex $r.InterfaceIndex -ServerAddresses @($r.Servers) -ErrorAction Stop
+            $ifIdx = [int]$r.InterfaceIndex
+            # Interface indices can change across reboots: prefer the adapter name
+            $ad = Get-NetAdapter -Name $r.Name -ErrorAction SilentlyContinue
+            if ($ad) { $ifIdx = $ad.InterfaceIndex }
+            if ($r.Dhcp -eq $true) {
+                Reset-DnsClientServerAddress -InterfaceIndex $ifIdx -ErrorAction SilentlyContinue
+            } elseif (@($r.Servers).Count -gt 0) {
+                Set-DnsClientServerAddress -InterfaceIndex $ifIdx -ServerAddresses @($r.Servers) -ErrorAction Stop
             } else {
-                Reset-DnsClientServerAddress -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue
+                Reset-DnsClientServerAddress -InterfaceIndex $ifIdx -ErrorAction SilentlyContinue
             }
             RLog ("  restored DNS on {0}" -f $r.Name) 'Green'
         }
@@ -2459,6 +2730,7 @@ if (Test-Path $dnsBak) {
 
 # 7. Undo search UI disable: tasks, renamed executable, owner
 & schtasks.exe /Delete /TN 'SearchHost-Kill' /F 2>&1 | Out-Null
+Remove-Item (Join-Path $root 'kill-searchhost.ps1') -Force -ErrorAction SilentlyContinue
 $marker = Join-Path $root 'backup\searchui-disabled.json'
 if (Test-Path $marker) {
     try {
@@ -2535,6 +2807,7 @@ Log ('  System drive free space : {0} GB -> {1} GB  (+{2:N1} GB)' -f $freeBefore
 Log ('  Services changed        : {0}' -f $script:Changed) 'White'
 Log ('  Scheduled tasks off     : {0}' -f $taskOff) 'White'
 Log ('  Store apps removed      : {0}' -f $appsRemoved) 'White'
+Log ('  Windows Update          : {0}' -f $(if ($KeepWindowsUpdate) { 'kept on (-KeepWindowsUpdate)' } else { 'disabled (services + tasks + policy)' })) 'White'
 Log ('  Time elapsed            : {0}' -f $elapsedStr) 'White'
 Log ('  Log file                : {0}' -f $script:LogFile) 'DarkGray'
 Log ('  Quick log (logs.txt)    : {0}' -f $script:LogTxtLocal) 'DarkGray'

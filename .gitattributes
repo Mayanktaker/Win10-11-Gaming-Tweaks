@@ -1,2 +1,4 @@
 # Keep LF in the repository; PowerShell 5.1 and 7 both read LF scripts fine.
 * text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

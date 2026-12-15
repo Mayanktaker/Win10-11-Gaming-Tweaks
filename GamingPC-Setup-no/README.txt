@@ -23,9 +23,13 @@ WHAT IT CHANGES
     - firewall: Network Discovery + File and Printer Sharing + SMB rules
       (rules limited to LocalSubnet = local LAN only)
     - discovery services on Automatic
-    - share \\<THIS-PC>\Share  ->  C:\Share (Everyone full access)
-    - blank-password network logon allowed, guest-share client enabled
     - SMB2 on, SMB1 off
+    - OPT-IN (asked at start, or -AllowOpenShare):
+        * share \\<THIS-PC>\Share -> C:\Share (Everyone full access)
+        * blank-password network logon allowed, guest-share client enabled
+      Answer YES to the question at the start (or run with -AllowOpenShare)
+      only on a trusted home/office LAN. By default the open share and
+      blank-password logon stay off; existing shares still work.
   Date / time / keyboard
     - India Standard Time (UTC +5:30), 12-hour clock with AM/PM, dd-MM-yyyy
     - Windows Time service + NTP sync
@@ -79,19 +83,28 @@ NOTES
   - Because this is a gaming PC, all non-system drives are excluded from
     Defender scanning. Remove the exclusion in Windows Security if a drive
     holds important personal files.
-  - The account has no password, so anyone on the LAN can open the share.
-    Use only on a trusted home/office LAN.
+  - Only when you enable open sharing: the account has no password, so anyone
+    on the LAN can open the Everyone share. Use only on a trusted LAN.
   - MsMpEng.exe (Defender engine) is a protected process, so its priority
     cannot be changed. The script uses the 5% CPU cap + low CPU priority
     setting + low-priority Defender tasks instead.
 
 OPTIONAL SWITCHES
+  powershell -ExecutionPolicy Bypass -File GamingPC-Setup.ps1 -AllowOpenShare
   powershell -ExecutionPolicy Bypass -File GamingPC-Setup.ps1 -SkipUpdateDisable
   powershell -ExecutionPolicy Bypass -File GamingPC-Setup.ps1 -SkipExplorerRestart
   powershell -ExecutionPolicy Bypass -File GamingPC-Setup.ps1 -KeepSearchIndexing
 
+  -AllowOpenShare creates the open \\<THIS-PC>\Share (Everyone), allows
+  blank-password network logon and enables the guest-share client WITHOUT
+  asking. Without it the script asks once at the start and defaults to OFF.
   -KeepSearchIndexing keeps Windows Search on Automatic (background file
   indexing) while still running its processes at Idle priority.
+
+VERIFY WITH OPEN SHARING
+  Verify-GamingPC.ps1 expects the safe default (open share off). If you
+  enabled open sharing, run it with the matching switch:
+    powershell -ExecutionPolicy Bypass -File .\Verify-GamingPC.ps1 -AllowOpenShare
 
 TURN WINDOWS UPDATE BACK ON LATER
   Set-Service wuauserv -StartupType Automatic
@@ -107,5 +120,5 @@ TURN EDGE / CHROME UPDATES BACK ON LATER
   Set-Service gupdate -StartupType Automatic
   Get-ScheduledTask | Where-Object { $_.TaskName -match 'EdgeUpdate|GoogleUpdate|GoogleUpdater' } | Enable-ScheduledTask
 
-LINK TO THIS PC
-  \\OFFICE05\Share      user: OFFICE05      password: (blank)
+LINK TO THIS PC (only if you enabled open sharing)
+  \\<THIS-PC>\Share    user: <your account>    password: (blank)

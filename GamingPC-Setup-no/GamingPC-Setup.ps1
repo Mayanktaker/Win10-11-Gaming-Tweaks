@@ -4,8 +4,11 @@
     ----------------------------------------------------------------
     What it does:
       1) LAN sharing   : Private profile, firewall, discovery services,
-                         \\<THIS-PC>\Share  (auto uses this PC's name),
-                         blank-password network logon, guest-share client
+                         SMB2 on / SMB1 off
+                         OPEN SHARING IS OPT-IN: \\<THIS-PC>\Share (Everyone),
+                         blank-password network logon and guest-share client
+                         only run when you answer YES at the prompt or pass
+                         -AllowOpenShare. Skipped by default.
       2) Time/date     : India Standard Time (UTC +5:30), 12-hour AM/PM,
                          NumLock ON before login and after login
       3) Power         : High performance, never sleep/hibernate, disks never off
@@ -27,6 +30,8 @@
       Log file: C:\GamingPC-Setup.log
 
     Optional switches:
+      -AllowOpenShare       create \\<THIS-PC>\Share (Everyone access) and allow
+                            blank-password / guest network logon without asking
       -SkipUpdateDisable    keep Windows Update working
       -SkipExplorerRestart  do not restart Explorer (cache clears on reboot)
       -KeepSearchIndexing   keep Windows Search on Automatic (default: Manual)
@@ -39,6 +44,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch]$AllowOpenShare,
     [switch]$SkipUpdateDisable,
     [switch]$SkipExplorerRestart,
     [switch]$KeepSearchIndexing
@@ -51,6 +57,7 @@ $ProgressPreference    = 'SilentlyContinue'
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"' + $PSCommandPath + '"'))
+    if ($AllowOpenShare)      { $argList += '-AllowOpenShare' }
     if ($SkipUpdateDisable)   { $argList += '-SkipUpdateDisable' }
     if ($SkipExplorerRestart) { $argList += '-SkipExplorerRestart' }
     if ($KeepSearchIndexing)  { $argList += '-KeepSearchIndexing' }
@@ -157,12 +164,33 @@ $ipList = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
     Select-Object -ExpandProperty IPAddress) -join ', '
 Write-Log -Msg ('LAN IP     : ' + $ipList)
-Write-Log -Msg ('Share path : \\' + $env:COMPUTERNAME + '\Share')
+Write-Log -Msg ('Share path : \\' + $env:COMPUTERNAME + '\Share   (open sharing is opt-in)')
 
 # ============================================================
 # 1) LAN SHARING
 # ============================================================
 Section '1/9  LAN sharing'
+
+# Open sharing = Everyone access to \\<PC>\Share + blank-password network logon
+# + guest-share client. Risks on a shared/untrusted network, so it is opt-in.
+$openShare = $false
+if ($AllowOpenShare) {
+    $openShare = $true
+    Write-Log -Msg 'Open LAN sharing enabled with -AllowOpenShare' -Level WARN
+}
+else {
+    Write-Log -Msg 'Open LAN sharing is OFF by default (Everyone share, blank-password logon, guest-share client).' -Level WARN
+    $answer = ''
+    try { $answer = Read-Host 'Enable the open \\<THIS-PC>\Share for Everyone and blank-password network logon? Type YES to enable' } catch { }
+    if ($answer -eq 'YES') {
+        $openShare = $true
+        Write-Log -Msg 'Open LAN sharing enabled at the prompt' -Level WARN
+    }
+    else {
+        Write-Log -Msg 'Open LAN sharing skipped - other PCs can still use shares you already have.'
+    }
+}
+if ($openShare) { Write-Log -Msg ('Open share: \\' + $env:COMPUTERNAME + '\Share  (Everyone: modify)') -Level WARN }
 
 Invoke-Step 'Network profile -> Private' {
     $changed = $false
@@ -211,26 +239,36 @@ Invoke-Step 'Discovery / sharing services on Automatic' {
     }
 }
 
-Invoke-Step 'Blank-password network logon allowed' {
-    Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse' 0
-}
+if ($openShare) {
+    Invoke-Step 'Blank-password network logon allowed' {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'LimitBlankPasswordUse' 0
+    }
 
-Invoke-Step 'Client can open guest shares on other PCs' {
-    Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' 'AllowInsecureGuestAuth' 1
+    Invoke-Step 'Client can open guest shares on other PCs' {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters' 'AllowInsecureGuestAuth' 1
+    }
+}
+else {
+    Write-Log -Msg 'Blank-password logon + guest-share client left at Windows defaults (open sharing off)' -Level WARN
 }
 
 Invoke-Step 'SMB2 on / SMB1 off' {
     Set-SmbServerConfiguration -EnableSMB1Protocol $false -EnableSMB2Protocol $true -Force -ErrorAction Stop
 }
 
-Invoke-Step 'Shared folder C:\Share' {
-    $sharePath = 'C:\Share'
-    if (-not (Test-Path -LiteralPath $sharePath)) { New-Item -Path $sharePath -ItemType Directory -Force | Out-Null }
-    & icacls.exe $sharePath /grant '*S-1-1-0:(OI)(CI)M' /C | Out-Null
-    if (-not (Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue)) {
-        $everyone = (New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')).Translate([System.Security.Principal.NTAccount]).Value
-        New-SmbShare -Name 'Share' -Path $sharePath -FullAccess $everyone -ErrorAction Stop | Out-Null
+if ($openShare) {
+    Invoke-Step 'Shared folder C:\Share' {
+        $sharePath = 'C:\Share'
+        if (-not (Test-Path -LiteralPath $sharePath)) { New-Item -Path $sharePath -ItemType Directory -Force | Out-Null }
+        & icacls.exe $sharePath /grant '*S-1-1-0:(OI)(CI)M' /C | Out-Null
+        if (-not (Get-SmbShare -Name 'Share' -ErrorAction SilentlyContinue)) {
+            $everyone = (New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')).Translate([System.Security.Principal.NTAccount]).Value
+            New-SmbShare -Name 'Share' -Path $sharePath -FullAccess $everyone -ErrorAction Stop | Out-Null
+        }
     }
+}
+else {
+    Write-Log -Msg 'Open Everyone share C:\Share not created (open sharing off)' -Level WARN
 }
 
 # ============================================================
@@ -681,13 +719,15 @@ else {
 Section 'Summary'
 Write-Log -Msg ('OK: ' + $script:OK + '   WARN: ' + $script:WARN + '   FAIL: ' + $script:FAIL)
 Write-Log -Msg ('Log: ' + $LogPath)
-Write-Log -Msg ('Share: \\' + $env:COMPUTERNAME + '\Share   (user: ' + $env:USERNAME + ', blank password)')
+if ($openShare) { Write-Log -Msg ('Share: \\' + $env:COMPUTERNAME + '\Share   (user: ' + $env:USERNAME + ', blank password)') }
+else { Write-Log -Msg 'Open share: not enabled (default) - existing shares still work' }
 if ($script:FAIL -gt 0) { Write-Log -Msg 'Some steps failed - check the FAIL lines above.' -Level WARN }
 Write-Log -Msg 'Reboot once to finish (icon cache wipe, NumLock, Fast Startup off).'
 
 Write-Host ''
 Write-Host 'Setup finished.' -ForegroundColor Green
-Write-Host ('  Share  : \\' + $env:COMPUTERNAME + '\Share') -ForegroundColor Cyan
+if ($openShare) { Write-Host ('  Share  : \\' + $env:COMPUTERNAME + '\Share') -ForegroundColor Cyan }
+else { Write-Host '  Share  : open share not enabled (restart and answer YES to create it)' -ForegroundColor Cyan }
 Write-Host ('  Log    : ' + $LogPath) -ForegroundColor Cyan
 Write-Host '  Reboot recommended.' -ForegroundColor Yellow
 if ($script:FAIL -eq 0) { exit 0 } else { exit 1 }

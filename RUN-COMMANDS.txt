@@ -52,10 +52,12 @@ this step PowerShell may refuse to run the script.
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1
 
   The script re-launches itself elevated - press "Yes" on the UAC prompt.
+  Run it while signed in to the account you game on: per-user tweaks (menu,
+  animations, Game Mode) apply to the account that approves the UAC prompt.
 
   Useful variations (copy one line):
 
-      # Keep printing (Recycle Bin is emptied by default now)
+      # Keep printing (the print spooler is disabled by default)
       powershell -NoProfile -ExecutionPolicy Bypass -File .\Win11-Gaming-Setup.ps1 -KeepPrintSpooler
 
       # Keep Windows Search indexing (if you search file contents a lot)
@@ -111,21 +113,17 @@ this step PowerShell may refuse to run the script.
   network profile is Private, then try  \\<ip-address>  directly to confirm
   file sharing itself works.
 
-  Check the search UI state (removed by default; with -KeepSearchUI
-  SearchHost runs untouched):
+  Check the search UI state (removed by default on Windows 11; with
+  -KeepSearchUI SearchHost runs untouched):
 
       Get-Process SearchHost,msedgewebview2 -ErrorAction SilentlyContinue
       Test-Path 'C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe.disabled'
       Get-Content 'C:\ProgramData\Win11GamingSetup\backup\searchui-disabled.json'
 
-  Since v1.10.3 the search UI is removed by default; pass -KeepSearchUI
-  to keep it. Running with -KeepSearchUI also restores a removed UI.
-  Since v1.8.1 the script never forces a search icon: your taskbar search
-  style (SearchboxTaskbarMode) is left exactly as you set it. By default
-  the taskbar search entry is hidden, SearchHost.exe is renamed
-  to .disabled and a logon task kills any copy Windows restores.
-  Start menu and app launching keep working either way. Running with
-  -KeepSearchUI restores a removed search UI.
+  On Windows 11 the taskbar search entry is hidden, SearchHost.exe is renamed
+  to .disabled and a logon task kills any copy Windows restores. Windows 10
+  keeps SearchUI.exe; only the taskbar box is hidden. Start menu and app
+  launching keep working either way. -KeepSearchUI restores a removed UI.
 
   Check Defender is still protecting you (real-time should be True):
 
@@ -219,8 +217,8 @@ this step PowerShell may refuse to run the script.
 
   * LTSC has no Microsoft Store and almost no consumer apps, so the debloat
     step usually reports "No removable Store apps found". That is expected.
-  * The Windows 11 classic context menu tweak only runs with
-    -ClassicContextMenu; on Windows 10 / LTSC it is never needed.
+  * The classic right-click menu is the default on Windows 11
+    (-KeepWin11Menu keeps the modern menu); Windows 10 / LTSC already have it.
   * Widgets, Copilot and the Win11 search UI do not exist on LTSC 2019; their
     still-supported policies are written anyway and simply ignored.
   * Windows-protected settings are skipped since v1.9.0: per-user services
@@ -255,9 +253,10 @@ this step PowerShell may refuse to run the script.
       -SkipRestorePoint.
 
   Windows Update finds nothing / Defender definitions are old
-      Expected: updates are off by default since v1.10.8. Re-run with
-      -KeepWindowsUpdate, or update Defender manually in Windows Security
-      (Virus & threat protection -> Check for updates).
+      Expected: updates are off by default. Defender definitions refresh once
+      during each setup run; Windows Security's "Check for updates" needs
+      Windows Update, so re-run the setup with -KeepWindowsUpdate to update
+      everything and turn updates back on.
 
   UAC prompt does not appear
       Click the taskbar; the consent window is sometimes behind other windows.

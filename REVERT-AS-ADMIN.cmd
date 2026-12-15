@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 rem © Mayanktaker Computers & Web Development | https://mayanktaker.com
 title Windows Gaming Setup - Revert as Administrator
 cd /d "%~dp0"

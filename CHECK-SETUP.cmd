@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 rem © Mayanktaker Computers & Web Development | https://mayanktaker.com
 setlocal EnableDelayedExpansion
 
@@ -28,7 +29,7 @@ echo   Running non-destructive gaming optimization audit...
 echo   Detecting Windows Update drift and verifying settings...
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Win11-Gaming-Setup.ps1" -Audit -ElevatedChild -NoPause
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Win11-Gaming-Setup.ps1" -Audit -ElevatedChild -NoPause %*
 set DRIFT=%ERRORLEVEL%
 
 echo.

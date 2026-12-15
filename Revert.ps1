@@ -36,6 +36,25 @@ if (Test-Path $json) {
     RLog "  services-backup.json not found: $json" 'Yellow'
 }
 
+# 2a. Values this setup added to keys that already existed
+$createdVals = Join-Path $root 'backup\created-reg-values.json'
+if (Test-Path $createdVals) {
+    try {
+        foreach ($cv in @(Get-Content $createdVals -Raw | ConvertFrom-Json)) {
+            if (-not $cv) { continue }
+            $parts = ([string]$cv) -split '\|', 2
+            if ($parts.Count -ne 2) { continue }
+            $psKey = $parts[0] -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
+            if (Test-Path -LiteralPath $psKey) {
+                Remove-ItemProperty -LiteralPath $psKey -Name $parts[1] -Force -ErrorAction SilentlyContinue
+                RLog ("  removed value added by setup: {0} -> {1}" -f $parts[0], $parts[1]) 'Green'
+            }
+        }
+    } catch {
+        RLog ("  added-value cleanup failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
 # 2. Registry backups
 Get-ChildItem (Join-Path $root 'backup') -Filter '*.reg' -ErrorAction SilentlyContinue | ForEach-Object {
     & reg.exe import $_.FullName 2>&1 | Out-Null
@@ -47,7 +66,8 @@ $createdJson = Join-Path $root 'backup\created-reg-paths.json'
 if (Test-Path $createdJson) {
     try {
         foreach ($c in @(Get-Content $createdJson -Raw | ConvertFrom-Json)) {
-            if ($c -and (Test-Path ('Registry::' + $c))) {
+            $psKey = ([string]$c) -replace '^HKLM\\', 'HKLM:\' -replace '^HKCU\\', 'HKCU:\'
+            if ($c -and (Test-Path -LiteralPath $psKey)) {
                 & reg.exe delete $c /f 2>&1 | Out-Null
                 RLog ("  removed created key: {0}" -f $c) 'Green'
             }
@@ -71,28 +91,39 @@ if (Test-Path $pSchemeFile) {
     }
 }
 
-# 3b. Hibernation: only re-enable if it was enabled before the setup ran
+# 3b. Hibernation + Fast Startup: restore exactly what was there before
 $hibJson = Join-Path $root 'backup\hibernation-state.json'
-$hibWasOn = $false
+$hibState = $null
 if (Test-Path $hibJson) {
-    try { $hibWasOn = ((Get-Content $hibJson -Raw | ConvertFrom-Json).HibernationOn -eq $true) } catch { }
+    try { $hibState = Get-Content $hibJson -Raw | ConvertFrom-Json } catch { }
 }
-if ($hibWasOn) {
+if ($hibState -and $hibState.HibernationOn -eq $true) {
     & powercfg.exe /h on 2>&1 | Out-Null
     RLog "  hibernation re-enabled (it was on before)" 'Green'
 } else {
     RLog "  hibernation left off (it was off before)" 'DarkGray'
 }
+if ($hibState -and $null -ne $hibState.FastStartupOn) {
+    try {
+        $fsVal = 0
+        if ($hibState.FastStartupOn -eq $true) { $fsVal = 1 }
+        New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value $fsVal -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+        RLog ("  Fast Startup restored -> {0}" -f $(if ($fsVal -eq 1) { 'on' } else { 'off' })) 'Green'
+    } catch {
+        RLog ("  Fast Startup restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
 
-# 3c. Power schemes the setup created are removed again
+# 3c. Power schemes the setup created are removed again (never the active one)
 $createdScheme = Join-Path $root 'backup\power-created.txt'
 if (Test-Path $createdScheme) {
     try {
-        $cg = (Get-Content $createdScheme -Raw).Trim()
         $activeGuid = [regex]::Match(((powercfg /getactivescheme) -join ' '), '[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}').Value
-        if ($cg -and $cg -ne $activeGuid) {
-            & powercfg.exe /delete $cg 2>&1 | Out-Null
-            RLog ("  removed power scheme created by setup: {0}" -f $cg) 'Green'
+        foreach ($cg in @(Get-Content $createdScheme | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' })) {
+            if ($cg -ne $activeGuid) {
+                & powercfg.exe /delete $cg 2>&1 | Out-Null
+                RLog ("  removed power scheme created by setup: {0}" -f $cg) 'Green'
+            }
         }
         Remove-Item $createdScheme -Force -ErrorAction SilentlyContinue
     } catch {
@@ -100,12 +131,27 @@ if (Test-Path $createdScheme) {
     }
 }
 
-# 4. SMB1 configuration
+# 4. SMB1 configuration (server only re-enabled when it was on before)
 $smbReg = Join-Path $root 'backup\smb1.reg'
 if (Test-Path $smbReg) {
     & reg.exe import $smbReg 2>&1 | Out-Null
-    try { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction SilentlyContinue } catch { }
-    RLog "  restored SMB1 configuration" 'Green'
+    $smbWasOn = $false
+    try { $smbWasOn = [bool](Select-String -Path $smbReg -Pattern '"SMB1"=dword:00000001' -Quiet) } catch { }
+    if ($smbWasOn) {
+        try { Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force -ErrorAction SilentlyContinue } catch { }
+        RLog "  SMB1 server restored (it was enabled before)" 'Green'
+    } else {
+        RLog "  SMB1 stayed disabled (it was off before)" 'DarkGray'
+    }
+}
+$smbFeatBak = Join-Path $root 'backup\smb1-feature.txt'
+if (Test-Path $smbFeatBak) {
+    try {
+        Enable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction Stop | Out-Null
+        RLog "  SMB1 client feature re-enabled (it was on before)" 'Green'
+    } catch {
+        RLog ("  SMB1 feature restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
 }
 
 # 5. Scheduled tasks
@@ -165,10 +211,16 @@ $dnsBak = Join-Path $root 'backup\dns-backup.json'
 if (Test-Path $dnsBak) {
     try {
         foreach ($r in @(Get-Content $dnsBak -Raw | ConvertFrom-Json)) {
-            if (@($r.Servers).Count -gt 0) {
-                Set-DnsClientServerAddress -InterfaceIndex $r.InterfaceIndex -ServerAddresses @($r.Servers) -ErrorAction Stop
+            $ifIdx = [int]$r.InterfaceIndex
+            # Interface indices can change across reboots: prefer the adapter name
+            $ad = Get-NetAdapter -Name $r.Name -ErrorAction SilentlyContinue
+            if ($ad) { $ifIdx = $ad.InterfaceIndex }
+            if ($r.Dhcp -eq $true) {
+                Reset-DnsClientServerAddress -InterfaceIndex $ifIdx -ErrorAction SilentlyContinue
+            } elseif (@($r.Servers).Count -gt 0) {
+                Set-DnsClientServerAddress -InterfaceIndex $ifIdx -ServerAddresses @($r.Servers) -ErrorAction Stop
             } else {
-                Reset-DnsClientServerAddress -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue
+                Reset-DnsClientServerAddress -InterfaceIndex $ifIdx -ErrorAction SilentlyContinue
             }
             RLog ("  restored DNS on {0}" -f $r.Name) 'Green'
         }
@@ -179,6 +231,7 @@ if (Test-Path $dnsBak) {
 
 # 7. Undo search UI disable: tasks, renamed executable, owner
 & schtasks.exe /Delete /TN 'SearchHost-Kill' /F 2>&1 | Out-Null
+Remove-Item (Join-Path $root 'kill-searchhost.ps1') -Force -ErrorAction SilentlyContinue
 $marker = Join-Path $root 'backup\searchui-disabled.json'
 if (Test-Path $marker) {
     try {

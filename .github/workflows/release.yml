@@ -31,6 +31,43 @@ jobs:
           print('Revert copies match.')
           EOF
 
+      - name: Verify PowerShell syntax
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in 'Win11-Gaming-Setup.ps1', 'Revert.ps1') {
+            $tokens = $null; $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $f), [ref]$tokens, [ref]$errors)
+            foreach ($e in @($errors)) { Write-Host ("{0} line {1}: {2}" -f $f, $e.Extent.StartLineNumber, $e.Message); $bad++ }
+          }
+          if ($bad -gt 0) { throw "$bad PowerShell syntax error(s)" }
+          Write-Host 'PowerShell syntax OK'
+
+      - name: Verify script encoding and version stamps
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          for f in ('Win11-Gaming-Setup.ps1', 'Revert.ps1'):
+              if open(f, 'rb').read(3) != b'\xef\xbb\xbf':
+                  print(f'{f}: missing UTF-8 BOM')
+                  sys.exit(1)
+          src = open('Win11-Gaming-Setup.ps1', encoding='utf-8-sig').read()
+          m = re.search(r"\$ScriptVersion = '([^']+)'", src)
+          if not m:
+              print('ScriptVersion not found'); sys.exit(1)
+          ver = m.group(1)
+          checks = {
+              'script header': f'Version: {ver}' in src,
+              'README badge': f'version-{ver}-' in open('README.md', encoding='utf-8').read(),
+              'AGENTS.md': f'(v{ver})' in open('AGENTS.md', encoding='utf-8').read(),
+              'CHANGELOG.md': f'## [{ver}]' in open('CHANGELOG.md', encoding='utf-8').read(),
+          }
+          bad = [k for k, ok in checks.items() if not ok]
+          if bad:
+              print('Version stamp mismatch in:', ', '.join(bad)); sys.exit(1)
+          print(f'Encoding and version stamps OK ({ver})')
+          EOF
+
       - name: Create release zip archive
         run: |
           TAG_NAME="${{ github.event.release.tag_name }}"

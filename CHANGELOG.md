@@ -2,6 +2,35 @@
 
 # Changelog
 
+## [1.11.0]
+
+### What's new
+- Icon cache rebuild now really clears everything: Explorer no longer restarts mid-clean and locks the thumbnail files again; the result lists how many files were cleared and any that will refresh after reboot.
+- Windows Update blocking covers every update task folder (including Update Assistant and Install Service) and now reports tasks Windows protects instead of staying silent. The one update service Windows protects is named in the log; policy + services keep updates off.
+- Revert is now complete: it removes values the setup added to existing registry keys, restores DNS as DHCP when it originally came from DHCP, turns SMB1 back on only if it was on before, and restores Fast Startup exactly as it was.
+- SMB1 is now disabled on both the server and the client side (the SMB1 optional feature), with its original state saved and restored by Revert.
+- Power plan: cleanup now only deletes performance plans the setup itself created, so a plan you made yourself is never touched.
+- Hardware-aware services: cellular, smart card and sensor services are only disabled when that hardware is missing; touch/pen detection also recognises drawing tablets.
+- Per-user service instances (session copies) no longer block a system service from being disabled.
+- Defender definitions refresh during re-runs too (the update service is briefly allowed for the refresh), and a dry run no longer downloads definitions.
+- Audit: new checks for HAGS, classic menu, search UI, Windows Update policy, Defender scan cap, power throttling and startup delay; Modern Standby PCs no longer get a false power-plan drift.
+- Browser: installers are size- and signature-checked, installs wait for the executable to appear, and on PCs without winget the vendor installer is re-run to keep the browser current (since updater services are pruned by default).
+- Network: LAN discovery ignores virtual adapters, firewall rules are enabled by language-independent group IDs, and time sync reports honestly when the first resync did not succeed.
+- `-SkipTimeTune` now also keeps the automatic time-zone service.
+- Power detection works on non-English Windows: Modern Standby (S0) is read from the S0/S3 codes in `powercfg /a` instead of English words, and the audit's High/Ultimate plan check uses plan GUIDs (including the plan the setup created) instead of English plan names.
+- `GamingPC-Setup-no` variant: the open `\\<PC>\Share` (Everyone), blank-password network logon and guest-share client are now opt-in — asked once at the start (default OFF) or enabled unattended with `-AllowOpenShare`; its verify script follows the same switch.
+- README: added a "Revert restores / does not restore" table to the Undo section.
+
+### Bug fixes
+- First-run service backup is no longer overwritten on re-runs for the time and Defender services.
+- Audit no longer reports a false drift on Modern Standby power plans.
+- The search UI restore marker is recreated if it is missing, and the cleanup helper is removed on revert.
+- Console launchers print accented/emoji text correctly; batch files get Windows line endings.
+- Dry run no longer prints a stray `True` after every registry line, and reports that registry backups are skipped instead of claiming 0 keys were backed up.
+- Cellular-service detection no longer mistakes "Realtek" Ethernet adapters for LTE modems, so `WwanSvc` is actually disabled on wired-only PCs.
+
+---
+
 ## [1.10.9]
 
 ### Cleanup
