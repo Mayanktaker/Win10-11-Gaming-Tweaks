@@ -129,6 +129,20 @@ this step PowerShell may refuse to run the script.
 
       Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled
 
+  See where Defender's RAM goes (Win11 splits it across processes):
+
+      Get-Process MsMpEng,MpDefenderCoreService,NisSrv,MsMpEngCP -ErrorAction SilentlyContinue | Select-Object Name, @{n='MB';e={[int]($_.WorkingSet64/1MB)}}
+      Get-MpComputerStatus | Select-Object AMProductVersion, AMRunningMode, IsTamperProtected
+
+  Defender's ~200-350 MB is the real-time engine baseline, not a leak. Lower it
+  with -ExcludeGameFolders (game libraries not scanned) or, with Tamper
+  Protection off, -DefenderLowMemory (NIS + archive/removable/e-mail scanning
+  off; real-time stays on). With Windows Update off, re-run setup with
+  -KeepWindowsUpdate once in a while: Defender PLATFORM updates ship through
+  Windows Update (definitions refresh on every setup run). If exclusions were
+  blocked by Tamper Protection, add the printed folders in Windows Security ->
+  Virus & threat protection -> Manage settings -> Exclusions.
+
   Check network tuning:
 
       netsh int tcp show global
@@ -141,7 +155,7 @@ this step PowerShell may refuse to run the script.
 
   Restores service start types and imports every backed-up registry key.
   It also restores SearchHost.exe (name + owner) and deletes the search
-  cleanup task.
+  cleanup task, and removes Defender exclusions added by -ExcludeGameFolders.
   Store apps that were removed must be reinstalled from the Microsoft Store.
 
   Backups live in  C:\ProgramData\Win11GamingSetup\backup
@@ -154,6 +168,12 @@ this step PowerShell may refuse to run the script.
   -KeepPrintSpooler         keep printing enabled
   -KeepWindowsSearch        keep the search indexer (WSearch)
   -KeepDefenderDailyScan    keep a daily Defender scan at 03:00
+  -ExcludeGameFolders       Defender: skip existing game library folders
+                            (Steam/Epic/Riot/Battle.net/EA/Ubisoft/GOG/
+                            XboxGames + Games/SteamLibrary on fixed drives)
+  -DefenderLowMemory        Defender: lean footprint - turns off network
+                            exploit inspection (NIS) + archive/removable/
+                            e-mail scanning; needs Tamper Protection OFF
   -DisableSearchUI          deprecated no-op, see -KeepSearchUI below
   -ClassicContextMenu       deprecated no-op, see -KeepWin11Menu below
   -KeepSearchUI             keep the taskbar search UI (removed by default)
@@ -257,6 +277,20 @@ this step PowerShell may refuse to run the script.
       during each setup run; Windows Security's "Check for updates" needs
       Windows Update, so re-run the setup with -KeepWindowsUpdate to update
       everything and turn updates back on.
+
+  Defender uses ~200-350 MB RAM
+      Baseline for the real-time engine on Win11 (MsMpEng + Core Service + NIS
+      + session helpers). Not a leak unless it keeps growing past ~600 MB or a
+      scan is running (Get-MpComputerStatus | select QuickScanStartTime).
+      Run setup with -ExcludeGameFolders for less scan work, and re-run with
+      -KeepWindowsUpdate occasionally so the Defender platform/engine updates.
+      -DefenderLowMemory cuts further but needs Tamper Protection OFF
+      (Windows Security -> Virus & threat protection -> Manage settings).
+
+  -ExcludeGameFolders ran but exclusions are missing
+      Tamper Protection blocked them; the script prints the exact folders -
+      add them under Exclusions in Windows Security (that UI works with
+      Tamper Protection on).
 
   UAC prompt does not appear
       Click the taskbar; the consent window is sometimes behind other windows.

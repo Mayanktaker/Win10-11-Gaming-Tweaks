@@ -8,7 +8,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?style=flat-square&logo=powershell)
 ![Admin](https://img.shields.io/badge/requires-Administrator-red?style=flat-square)
 ![Revert](https://img.shields.io/badge/revert-included-success?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.11.0-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.12.0-blue?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
 
 ```bash
@@ -42,7 +42,7 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 | Power | High/Ultimate Performance plan, never sleeps, CPU min 100%, PCIe ASPM off, monitor off after 1 hour (tunable) |
 | Gaming | GameDVR off, Game Mode on, MMCSS priority, NDU leak fix, WER off, HAGS on by default (`-DisableHAGS` to skip) |
 | Junk | Copilot, Widgets, Phone Link, ads, suggestions, telemetry tasks off, search UI **removed on Windows 11** (Windows 10: taskbar box hidden) unless `-KeepSearchUI`, browser/Java updaters pruned unless `-KeepBrowserUpdaters`, orphaned machine startup entries removed |
-| Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on**; definitions refresh during each setup run |
+| Defender | Low CPU priority, 10% scan cap, no scheduled/catch-up scans, low-priority tasks — **real-time protection stays on**; definitions refresh during each setup run; logs engine/platform + per-process RAM. Opt-in: `-ExcludeGameFolders` (game libraries skipped), `-DefenderLowMemory` (no NIS / archive / removable / e-mail scanning — needs Tamper Protection off) |
 | Apps | ~50 Store apps removed (Photos, Snipping Tool, Solitaire, Media Player kept) |
 | Browser | Brave installed + updated silently (Chrome/Firefox/Zen via `-Browser`, `None` to skip) |
 | Cleanup | Temp, WU cache, shader caches, NVIDIA NV cache, font cache, Recycle Bin (unless `-KeepRecycleBin`), logs — frees GBs |
@@ -52,7 +52,7 @@ No typing needed. Copy-paste commands live in [`RUN-COMMANDS.txt`](RUN-COMMANDS.
 | Updates | Windows Update services, all update task folders and policies off — updates never run unless `-KeepWindowsUpdate`; the one Windows-protected update service stays on and is reported |
 | Backup | Registry, services, tasks, DNS, Defender, power scheme snapshotted; old restore points purged (newest kept), fresh point created |
 
-It never disables Defender, Firewall or SmartScreen, and never touches personal files. Windows Update is OFF by default (pass `-KeepWindowsUpdate` to keep it) — Defender definitions refresh during each setup run.
+It never disables Defender, Firewall or SmartScreen, and never touches personal files. Windows Update is OFF by default (pass `-KeepWindowsUpdate` to keep it) — Defender definitions refresh during each setup run, and the log reminds you that Defender *platform* updates arrive through Windows Update: re-run with `-KeepWindowsUpdate` occasionally. Defender's own ~200–350 MB is the real-time engine baseline, not a leak; the run prints where its RAM goes.
 
 ---
 
@@ -76,6 +76,8 @@ It never disables Defender, Firewall or SmartScreen, and never touches personal 
 | Are low on disk space | Defaults already purge old restore points before making a fresh one |
 | Want to keep every old restore point | `-KeepOldRestorePoints` |
 | Like transparent windows | `-KeepTransparency` |
+| Want lighter Defender memory while gaming | `-ExcludeGameFolders` (game libraries skipped; blocked exclusions are printed for Windows Security) |
+| Want the absolute leanest Defender (accepts less network/archive inspection) | `-DefenderLowMemory` — turn Tamper Protection off first, re-enable after |
 | Want the screen to never turn off | `-MonitorOffMinutes 0` |
 | Are on a laptop that should sleep | `-SleepMinutes 30` |
 | Only want to check health, change nothing | `-Audit` |
@@ -115,6 +117,8 @@ Double-click **`REVERT-AS-ADMIN.cmd`**. Services, registry (including values the
 | File-content search broken | Expected — `WSearch` is off; re-run with `-KeepWindowsSearch` |
 | Printing stopped | Expected — re-run with `-KeepPrintSpooler` |
 | Power page in Settings is greyed out | Normal on High/Ultimate plans — use Control Panel → Power Options (`powercfg.cpl`) |
+| Defender using 200–350 MB of RAM | Normal real-time engine baseline. The setup logs the split (MsMpEng, Core Service, NIS, …). Lower it with `-ExcludeGameFolders`, or `-DefenderLowMemory` with Tamper Protection off; keep the platform current (re-run with `-KeepWindowsUpdate` occasionally when updates are off) |
+| `-ExcludeGameFolders` ran but exclusions are missing | Tamper Protection blocked them — add the printed folders in Windows Security → Virus & threat protection → Manage settings → Exclusions |
 
 No FPS is promised — the script removes OS overhead; your hardware is still your hardware.
 

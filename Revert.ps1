@@ -277,6 +277,25 @@ if (Get-Command Set-MpPreference -ErrorAction SilentlyContinue) {
     RLog "  Set-MpPreference not available - Defender preferences skipped" 'DarkGray'
 }
 
+# 8b. Defender exclusions added by -ExcludeGameFolders
+$exBak = Join-Path $root 'backup\defender-exclusions.json'
+if ((Get-Command Remove-MpPreference -ErrorAction SilentlyContinue) -and (Test-Path $exBak)) {
+    try {
+        $paths = @(Get-Content $exBak -Raw | ConvertFrom-Json | Where-Object { $_ })
+        foreach ($ep in $paths) {
+            try {
+                & Remove-MpPreference -ExclusionPath ([string]$ep) -ErrorAction Stop
+                RLog ("  removed Defender exclusion: {0}" -f $ep) 'Green'
+            } catch {
+                RLog ("  could not remove Defender exclusion (Tamper Protection on?): {0}" -f $ep) 'Yellow'
+            }
+        }
+        Remove-Item $exBak -Force -ErrorAction SilentlyContinue
+    } catch {
+        RLog ("  Defender exclusion restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
+}
+
 RLog ''
 RLog 'Revert complete. Reboot recommended.' 'Cyan'
 RLog 'Note: uninstalled Store apps have to be installed again from the Store.' 'Yellow'

@@ -78,6 +78,21 @@
 .PARAMETER KeepDefenderDailyScan
     Keep a daily Defender scan at 03:00 instead of disabling the schedule.
 
+.PARAMETER ExcludeGameFolders
+    Add Microsoft Defender exclusions for the game-library folders that exist
+    on this PC (Steam, Epic, Riot, Battle.net, EA, Ubisoft, GOG, XboxGames,
+    and Games/SteamLibrary folders on every fixed drive). Fewer scans of huge
+    game files means less Defender memory churn while gaming. If Tamper
+    Protection blocks the script, the folders to add are printed so you can
+    add them in Windows Security.
+
+.PARAMETER DefenderLowMemory
+    Opt-in lean Defender footprint: turns off network exploit inspection (NIS)
+    and UDP datagram inspection, and removes archive / removable / e-mail
+    scanning from the scan scope, keeping idle scans CPU-throttled. Real-time
+    antivirus stays on. Tamper Protection blocks these settings while it is
+    on - the log reports what actually changed; re-enable it afterwards.
+
 .PARAMETER NoLAN
     Force the LAN-discovery services off even if a LAN is detected.
     Default: they are kept running whenever the PC is on a LAN.
@@ -180,7 +195,7 @@
     Revert : .\Revert.ps1 (next to this script) or C:\ProgramData\Win11GamingSetup\Revert.ps1
     Logs   : C:\ProgramData\Win11GamingSetup\logs
     Backup : C:\ProgramData\Win11GamingSetup\backup
-    Version: 1.11.0
+    Version: 1.12.0
 #>
 
 [CmdletBinding()]
@@ -199,6 +214,8 @@ param(
     [switch]$DeepComponentCleanup,
     [switch]$SkipDebloat,
     [switch]$KeepDefenderDailyScan,
+    [switch]$ExcludeGameFolders,
+    [switch]$DefenderLowMemory,
     [switch]$NoLAN,
     [switch]$KeepSMB1,
     [switch]$KeepWindowsUpdate,
@@ -227,7 +244,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-$ScriptVersion = '1.11.0'
+$ScriptVersion = '1.12.0'
 
 # ---------------------------------------------------------------- self-elevate
 if (-not $ElevatedChild) {
@@ -391,6 +408,54 @@ function Wait-BrowserExe {
     }
     return $null
 }
+
+# Common game-library folders that exist on fixed drives (for -ExcludeGameFolders)
+function Get-GameFolderCandidates {
+    $list = [System.Collections.Generic.List[string]]::new()
+    $sysLetter = ($env:SystemDrive -replace ':', '').ToUpper()
+    $drives = @($sysLetter)
+    try {
+        $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' -ErrorAction Stop |
+            ForEach-Object { ([string]$_.DeviceID).TrimEnd(':').ToUpper() } | Where-Object { $_ -match '^[A-Z]$' })
+    } catch { }
+    if ($drives.Count -eq 0) { $drives = @($sysLetter) }
+    $pfRoots = @(
+        'Program Files\Steam\steamapps',
+        'Program Files (x86)\Steam\steamapps',
+        'Program Files (x86)\Epic Games',
+        'Program Files\Epic Games',
+        'Program Files (x86)\Riot Games',
+        'Program Files\Riot Games',
+        'Program Files (x86)\Battle.net',
+        'Program Files\Battle.net',
+        'Program Files (x86)\EA Games',
+        'Program Files (x86)\Ubisoft',
+        'Program Files (x86)\GOG Galaxy'
+    )
+    $rootDirs = @('Games', 'SteamLibrary', 'Steam', 'Epic Games', 'XboxGames', 'Battle.net')
+    foreach ($d in $drives) {
+        foreach ($r in $pfRoots) { $list.Add(('{0}:\{1}' -f $d, $r)) }
+        foreach ($r in $rootDirs) { $list.Add(('{0}:\{1}' -f $d, $r)) }
+    }
+    return @($list | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -Unique)
+}
+
+# Logs the split Defender processes (Task Manager shows them as a tree, not each process)
+function Write-DefenderMemory {
+    try {
+        $names = @('MsMpEng', 'MpDefenderCoreService', 'MsMpEngCP', 'NisSrv', 'DefenderSessionHelper', 'SecurityHealthService')
+        $parts = @(); $total = 0
+        foreach ($n in $names) {
+            $procs = @(Get-Process -Name $n -ErrorAction SilentlyContinue)
+            if ($procs.Count -eq 0) { continue }
+            $mb = [int](($procs | Measure-Object WorkingSet64 -Sum).Sum / 1MB)
+            $total += $mb
+            $parts += ('{0} {1} MB' -f $n, $mb)
+        }
+        if ($parts.Count -gt 0) { Log ('  Defender RAM: {0} MB total ({1})' -f $total, ($parts -join ', ')) 'DarkGray' }
+    } catch { }
+}
+
 
 Log '════════════════════════════════════════════════════════════════════════════════' 'DarkCyan'
 Log ('  ◆ Gaming Setup v{0}   ·   {1}   ·   {2}' -f $ScriptVersion, (Get-Date), $env:COMPUTERNAME) 'White'
@@ -616,7 +681,34 @@ if ($Audit) {
                 ([bool]$mp.EnableLowCpuPriority) -and ([int]$mp.ScanAvgCPULoadFactor -le 10)
             }
         }
+        if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {
+            Test-AuditCheck 'Defender real-time protection enabled' {
+                [bool](Get-MpComputerStatus).RealTimeProtectionEnabled
+            }
+        }
     } catch { }
+    if ($ExcludeGameFolders) {
+        try {
+            if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
+                Test-AuditCheck 'Game folders excluded from Defender scanning' {
+                    $exclNow = @((Get-MpPreference).ExclusionPath)
+                    $cands = @(Get-GameFolderCandidates)
+                    if ($cands.Count -eq 0) { return $true }
+                    @($cands | Where-Object { $exclNow -notcontains $_ }).Count -eq 0
+                }
+            }
+        } catch { }
+    }
+    if ($DefenderLowMemory) {
+        try {
+            if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
+                Test-AuditCheck 'Defender network inspection disabled (-DefenderLowMemory)' {
+                    [bool](Get-MpPreference).DisableIntrusionPreventionSystem
+                }
+            }
+        } catch { }
+    }
+    Write-DefenderMemory
 
     if ($IsWin11) {
         Test-AuditCheck 'Windows Copilot disabled' {
@@ -1451,7 +1543,10 @@ try {
                 $mpSave = @{}
                 foreach ($n in 'EnableLowCpuPriority','ScanAvgCPULoadFactor','ScanScheduleDay','ScanScheduleTime',
                                'DisableCatchupQuickScan','DisableCatchupFullScan',
-                               'DisableScanningMappedNetworkDrivesForFullScan','DisableScanningNetworkFiles') {
+                               'DisableScanningMappedNetworkDrivesForFullScan','DisableScanningNetworkFiles',
+                               'DisableIntrusionPreventionSystem','DisableDatagramProcessing','DisableArchiveScanning',
+                               'DisableRemovableDriveScanning','DisableEmailScanning','DisableCpuThrottleOnIdleScans',
+                               'ScanOnlyIfIdleEnabled') {
                     if ($null -ne $pref0.$n) { $mpSave[$n] = $pref0.$n }
                 }
                 $mpSave | ConvertTo-Json | Set-Content -Path $mpBakFile -Encoding UTF8
@@ -1465,7 +1560,18 @@ try {
             $h = @{ $Name = $Value }
             try {
                 & Set-MpPreference @h -ErrorAction Stop
-                Log ('  - {0} = {1} ({2})' -f $Name, $Value, $Why) 'DarkGray'
+                # Read back: Tamper Protection can block protected settings without an error
+                $nowVal = $null
+                try { $nowVal = (Get-MpPreference).$Name } catch { }
+                $applied = $true
+                if ($null -ne $nowVal) {
+                    if ($Value -is [bool]) { $applied = ([bool]$nowVal -eq [bool]$Value) }
+                    elseif ($Value -is [int]) {
+                        try { $applied = ([int]$nowVal -eq [int]$Value) } catch { $applied = $true }
+                    }
+                }
+                if ($applied) { Log ('  - {0} = {1} ({2})' -f $Name, $Value, $Why) 'DarkGray' }
+                else { Log ('  - {0} unchanged (Tamper Protection blocks it) - wanted {1} for: {2}' -f $Name, $Value, $Why) 'DarkYellow' }
             } catch {
                 Log ('  - {0} not supported on this build, skipped' -f $Name) 'DarkGray'
             }
@@ -1487,9 +1593,69 @@ try {
         Set-MpSafe 'DisableScanningMappedNetworkDrivesForFullScan' $true 'skip mapped drives'
         Set-MpSafe 'DisableScanningNetworkFiles' $true 'skip network files'
 
+        if ($DefenderLowMemory) {
+            # Opt-in trade-off: stop network exploit inspection (NIS) and shrink the scan scope.
+            # Tamper Protection blocks these while it is on; Set-MpSafe reports what really changed.
+            Set-MpSafe 'DisableIntrusionPreventionSystem' $true 'stop network exploit inspection (NIS)'
+            Set-MpSafe 'DisableDatagramProcessing' $true 'stop UDP stream inspection'
+            Set-MpSafe 'DisableArchiveScanning' $true 'no archive (zip/cab) scanning'
+            Set-MpSafe 'DisableRemovableDriveScanning' $true 'no removable drive scans'
+            Set-MpSafe 'DisableEmailScanning' $true 'no mail store scanning'
+            Set-MpSafe 'DisableCpuThrottleOnIdleScans' $false 'keep CPU throttled on idle scans'
+            Set-MpSafe 'ScanOnlyIfIdleEnabled' $true 'scans only when idle'
+        }
+
         $pref = Get-MpPreference
         Log ('  Low CPU priority: {0} | Scan CPU cap: {1}% | Scheduled scan: {2}' -f $pref.EnableLowCpuPriority, $pref.ScanAvgCPULoadFactor, $pref.ScanScheduleDay) 'Green'
         Log '  Real-time protection stays ON (security intact)' 'DarkGray'
+
+        # Where Defender's RAM goes: platform state and the split per-process working sets
+        try {
+            $mcs = Get-MpComputerStatus
+            Log ('  Defender engine {0} | platform {1} | mode {2} | real-time {3} | tamper protection {4}' -f $mcs.AMEngineVersion, $mcs.AMProductVersion, $mcs.AMRunningMode, $mcs.RealTimeProtectionEnabled, $mcs.IsTamperProtected) 'DarkGray'
+            if ($mcs.IsTamperProtected -eq $true) {
+                Log '  Note: Tamper Protection is on - it blocks script changes to exclusions and scan scope (the log shows what applied).' 'DarkGray'
+            }
+            if (-not $KeepWindowsUpdate) {
+                Log '  Platform/engine updates ship through Windows Update: with updates off, re-run with -KeepWindowsUpdate occasionally.' 'DarkGray'
+            }
+        } catch { }
+        Write-DefenderMemory
+
+        if ($ExcludeGameFolders) {
+            $gf = @(Get-GameFolderCandidates)
+            if ($gf.Count -eq 0) {
+                Log '  -ExcludeGameFolders: no common game folders found on this PC - nothing excluded' 'DarkGray'
+            } elseif ($DryRun) {
+                Log ('  [DRY] Defender exclusions would be added for {0} game folder(s): {1}' -f $gf.Count, ($gf -join '; ')) 'DarkGray'
+            } else {
+                $exclNow = @((Get-MpPreference).ExclusionPath)
+                $toAdd = @($gf | Where-Object { $exclNow -notcontains $_ })
+                if ($toAdd.Count -eq 0) {
+                    Log '  Defender exclusions: all game folders are already excluded' 'DarkGray'
+                } else {
+                    try { Add-MpPreference -ExclusionPath $toAdd -ErrorAction Stop }
+                    catch { Log ('  Add-MpPreference failed: {0}' -f $_.Exception.Message) 'DarkYellow' }
+                    $exclAfter = @((Get-MpPreference).ExclusionPath)
+                    $added = @($toAdd | Where-Object { $exclAfter -contains $_ })
+                    $blocked = @($toAdd | Where-Object { $exclAfter -notcontains $_ })
+                    if ($added.Count -gt 0) {
+                        $exBakFile = Join-Path $BakDir 'defender-exclusions.json'
+                        $exBak = [System.Collections.Generic.List[string]]::new()
+                        if (Test-Path $exBakFile) {
+                            try { foreach ($e in @(Get-Content $exBakFile -Raw | ConvertFrom-Json)) { if ($e) { $exBak.Add([string]$e) } } } catch { }
+                        }
+                        foreach ($a in $added) { if (-not $exBak.Contains($a)) { $exBak.Add($a) } }
+                        $exBak | ConvertTo-Json | Set-Content -Path $exBakFile -Encoding UTF8
+                        Log ('  Defender exclusions added for {0} game folder(s) (restored on Revert)' -f $added.Count) 'Green'
+                    }
+                    if ($blocked.Count -gt 0) {
+                        Log ('  Defender did not add {0} exclusion(s) (Tamper Protection or another AV is active). Add them in Windows Security -> Virus & threat protection -> Manage settings -> Exclusions:' -f $blocked.Count) 'DarkYellow'
+                        foreach ($b in $blocked) { Log ('     {0}' -f $b) 'DarkYellow' }
+                    }
+                }
+            }
+        }
 
         # Sense = Defender for Endpoint agent. On consumer/LTSC PCs it is never
         # onboarded, but the service still burns memory with nothing to do.
@@ -2774,6 +2940,25 @@ if (Get-Command Set-MpPreference -ErrorAction SilentlyContinue) {
     }
 } else {
     RLog "  Set-MpPreference not available - Defender preferences skipped" 'DarkGray'
+}
+
+# 8b. Defender exclusions added by -ExcludeGameFolders
+$exBak = Join-Path $root 'backup\defender-exclusions.json'
+if ((Get-Command Remove-MpPreference -ErrorAction SilentlyContinue) -and (Test-Path $exBak)) {
+    try {
+        $paths = @(Get-Content $exBak -Raw | ConvertFrom-Json | Where-Object { $_ })
+        foreach ($ep in $paths) {
+            try {
+                & Remove-MpPreference -ExclusionPath ([string]$ep) -ErrorAction Stop
+                RLog ("  removed Defender exclusion: {0}" -f $ep) 'Green'
+            } catch {
+                RLog ("  could not remove Defender exclusion (Tamper Protection on?): {0}" -f $ep) 'Yellow'
+            }
+        }
+        Remove-Item $exBak -Force -ErrorAction SilentlyContinue
+    } catch {
+        RLog ("  Defender exclusion restore failed: {0}" -f $_.Exception.Message) 'Yellow'
+    }
 }
 
 RLog ''

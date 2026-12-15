@@ -2,6 +2,21 @@
 
 # Changelog
 
+## [1.12.0]
+
+### What's new
+- Defender memory transparency: the Defender step now logs the engine/platform version, running mode, Tamper Protection state and per-process RAM (MsMpEng, MpDefenderCoreService, NisSrv, session helpers, SecurityHealthService), so where the ~200–350 MB goes is visible; `-Audit` logs the same breakdown.
+- `-ExcludeGameFolders` (opt-in): adds Defender exclusions for the game-library folders that exist on the PC — Steam, Epic, Riot, Battle.net, EA, Ubisoft, GOG, XboxGames and `Games` / `SteamLibrary` on every fixed drive. Fewer scans of huge game files means less Defender memory churn while gaming. If Tamper Protection blocks exclusions, the exact folders are printed with where to add them in Windows Security; exclusions the setup added are recorded in `backup\defender-exclusions.json` and removed by Revert.
+- `-DefenderLowMemory` (opt-in, advanced): turns off network exploit inspection (NIS) and UDP datagram inspection and removes archive / removable / e-mail scanning from the scan scope, keeping idle scans CPU-throttled — real-time antivirus stays on. These settings are blocked while Tamper Protection is on; the log reports what actually changed (re-enable Tamper Protection afterwards).
+- Defender preference changes are now read back after applying: when Tamper Protection blocks a setting the log says "unchanged (Tamper Protection blocks it)" instead of claiming success. The first-run Defender preference backup now also covers the new settings.
+- When Windows Update is off, the Defender step logs that platform/engine updates ship through Windows Update (definitions still refresh each run), so re-run with `-KeepWindowsUpdate` occasionally.
+- Audit: new check that Defender real-time protection is still enabled, plus optional checks when the new flags are used (game folders excluded, network inspection disabled).
+
+### Docs
+- README flag chooser and troubleshooting rows for Defender RAM, exclusions blocked by Tamper Protection, and platform updates; RUN-COMMANDS adds the per-process RAM commands, the two new flags and the matching troubleshooting entries.
+
+---
+
 ## [1.11.0]
 
 ### What's new
